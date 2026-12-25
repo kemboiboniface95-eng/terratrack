@@ -1,0 +1,6 @@
+{
+  "name": "TerraTrack",
+  "description": "Operations, aerial quoting, field crew dispatch, and dump ticket compliance platform for tree service, demolition, and landscaping contractors.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

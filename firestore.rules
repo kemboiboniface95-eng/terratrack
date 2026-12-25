@@ -1,0 +1,690 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 0: Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ------------------------------------------------------------------
+    // Reusable Hardened Security Primitives
+    // ------------------------------------------------------------------
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isEligibleUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isSuperAdmin() {
+      return isSignedIn() &&
+        request.auth.token.email_verified == true &&
+        request.auth.token.email == 'kemboiboniface95@gmail.com';
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isOrgOwner(orgId) {
+      return isEligibleUser() && request.auth.uid == orgId;
+    }
+
+    function hasOrgProfile() {
+      return isEligibleUser() && exists(/databases/$(database)/documents/organizations/$(request.auth.uid));
+    }
+
+    function parentOrgExists(orgId) {
+      return exists(/databases/$(database)/documents/organizations/$(orgId)) &&
+        get(/databases/$(database)/documents/organizations/$(orgId)).data.ownerUid == request.auth.uid;
+    }
+
+    function isValidDateStr(val) {
+      return val is string && val.size() == 10 && val.matches('^\\d{4}-\\d{2}-\\d{2}$');
+    }
+
+    function isValidTimeStr(val) {
+      return val is string && val.size() == 5 && val.matches('^\\d{2}:\\d{2}$');
+    }
+
+    function isValidEmail(val) {
+      return val is string && val.size() >= 3 && val.size() <= 180 && val.matches('^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$');
+    }
+
+    function isValidPrimaryTrade(val) {
+      return val is string && (
+        val == 'tree_service' ||
+        val == 'demolition' ||
+        val == 'landscaping' ||
+        val == 'multi_trade'
+      );
+    }
+
+    function isValidPlanId(val) {
+      return val is string && (val == 'starter' || val == 'growth' || val == 'pro_fleet');
+    }
+
+    function isValidBillingInterval(val) {
+      return val is string && (val == 'monthly' || val == 'annual');
+    }
+
+    function isValidPaymentMethod(val) {
+      return val is string && (val == 'stripe' || val == 'payid');
+    }
+
+    function isValidPlanStatus(val) {
+      return val is string && (val == 'trial' || val == 'pending_verification' || val == 'active');
+    }
+
+    function isValidPayIdStatus(val) {
+      return val is string && (val == 'pending_verification' || val == 'approved' || val == 'rejected');
+    }
+
+    function isValidPayIdAmount(planId, interval, amountAud) {
+      return amountAud is number && (
+        (planId == 'starter' && interval == 'monthly' && amountAud >= 148.99 && amountAud <= 149.01) ||
+        (planId == 'starter' && interval == 'annual' && amountAud >= 1430.39 && amountAud <= 1430.41) ||
+        (planId == 'growth' && interval == 'monthly' && amountAud >= 278.99 && amountAud <= 279.01) ||
+        (planId == 'growth' && interval == 'annual' && amountAud >= 2678.39 && amountAud <= 2678.41) ||
+        (planId == 'pro_fleet' && interval == 'monthly' && amountAud >= 448.99 && amountAud <= 449.01) ||
+        (planId == 'pro_fleet' && interval == 'annual' && amountAud >= 4310.39 && amountAud <= 4310.41)
+      );
+    }
+
+    function isValidCategory(val) {
+      return val is string && (val == 'tree' || val == 'demolition' || val == 'landscaping');
+    }
+
+    function isValidLeadTimeline(val) {
+      return val is string && (val == 'standard' || val == 'urgent');
+    }
+
+    function isValidLeadStatus(val) {
+      return val is string && (val == 'open' || val == 'quoted' || val == 'closed');
+    }
+
+    function isValidCrewId(val) {
+      return val is string && (val == 'crew-a' || val == 'crew-b' || val == 'crew-c');
+    }
+
+    function isValidEquipmentId(val) {
+      return val is string && (val == 'eq-cat320' || val == 'eq-vermeer' || val == 'eq-tipper');
+    }
+
+    function isValidJobStatus(val) {
+      return val is string && (val == 'scheduled' || val == 'en_route' || val == 'on_site' || val == 'completed');
+    }
+
+    function isValidQuoteStatus(val) {
+      return val is string && (val == 'draft' || val == 'sent' || val == 'approved');
+    }
+
+    function isValidMaterial(val) {
+      return val is string && (
+        val == 'green_waste' ||
+        val == 'concrete_rubble' ||
+        val == 'mixed_demo' ||
+        val == 'asbestos_hazmat' ||
+        val == 'soil_fill'
+      );
+    }
+
+    function isValidTicketStatus(val) {
+      return val is string && (val == 'verified' || val == 'pending_manifest' || val == 'flagged');
+    }
+
+    function isValidComplianceStatus(val) {
+      return val is string && (val == 'valid' || val == 'expiring_soon' || val == 'expired');
+    }
+
+    function isValidAssetType(val) {
+      return val is string && (val == 'equipment' || val == 'license' || val == 'insurance');
+    }
+
+    function isValidAsbestosStatus(val) {
+      return val is string && (val == 'clear' || val == 'non_friable' || val == 'friable');
+    }
+
+    function isValidJsaSignOff(val) {
+      return val is map &&
+        val.keys().hasAll(['signedBy', 'signedAt', 'signatureDataUrl']) &&
+        val.keys().hasOnly(['signedBy', 'signedAt', 'signatureDataUrl']) &&
+        val.signedBy is string && val.signedBy.size() > 0 && val.signedBy.size() <= 120 &&
+        val.signedAt is string && val.signedAt.size() > 0 && val.signedAt.size() <= 64 &&
+        val.signatureDataUrl is string && val.signatureDataUrl.size() > 0 && val.signatureDataUrl.size() <= 120000;
+    }
+
+    function isValidBoundedList(val, maxLen) {
+      return val is list && val.size() <= maxLen && (val.size() == 0 || val[0] is map);
+    }
+
+    // ------------------------------------------------------------------
+    // Entity Validation Blueprints (Pillar 2: Anti-Update-Gap)
+    // ------------------------------------------------------------------
+    function isValidOrganization(data) {
+      return data.ownerUid is string && data.ownerUid.size() > 0 && data.ownerUid.size() <= 128 &&
+        data.ownerUid.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.companyName is string && data.companyName.size() > 0 && data.companyName.size() <= 120 &&
+        (!('abn' in data) || (data.abn is string && data.abn.size() <= 24)) &&
+        isValidEmail(data.email) &&
+        isValidPrimaryTrade(data.primaryTrade) &&
+        isValidPlanStatus(data.planStatus) &&
+        isValidDateStr(data.trialEndsAt) &&
+        (!('activePlanId' in data) || isValidPlanId(data.activePlanId)) &&
+        (!('activeInterval' in data) || isValidBillingInterval(data.activeInterval)) &&
+        (!('pendingPlanId' in data) || isValidPlanId(data.pendingPlanId)) &&
+        (!('pendingInterval' in data) || isValidBillingInterval(data.pendingInterval)) &&
+        (!('pendingAmountAud' in data) || (data.pendingAmountAud is number && data.pendingAmountAud >= 0 && data.pendingAmountAud <= 10000)) &&
+        (!('payidReference' in data) || (data.payidReference is string && data.payidReference.size() <= 48 && data.payidReference.matches('^[A-Z0-9\\-]*$'))) &&
+        (!('paymentMethod' in data) || isValidPaymentMethod(data.paymentMethod)) &&
+        (!('payidSubmittedAt' in data) || (data.payidSubmittedAt is string && data.payidSubmittedAt.size() <= 32)) &&
+        data.seededDemo is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidPayIdPayment(data) {
+      return data.orgId is string && data.orgId.size() > 0 && data.orgId.size() <= 128 &&
+        data.orgId.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.ownerUid is string && data.ownerUid.size() > 0 && data.ownerUid.size() <= 128 &&
+        data.ownerUid.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.ownerUid == data.orgId &&
+        data.companyName is string && data.companyName.size() > 0 && data.companyName.size() <= 120 &&
+        (!('abn' in data) || (data.abn is string && data.abn.size() <= 24)) &&
+        isValidEmail(data.companyEmail) &&
+        isValidPlanId(data.planId) &&
+        data.planName is string && data.planName.size() > 0 && data.planName.size() <= 64 &&
+        isValidBillingInterval(data.interval) &&
+        isValidPayIdAmount(data.planId, data.interval, data.amountAud) &&
+        data.currency == 'AUD' &&
+        data.reference is string && data.reference.size() >= 4 && data.reference.size() <= 48 &&
+        data.reference.matches('^[A-Z0-9\\-]+$') &&
+        isValidEmail(data.payId) &&
+        data.payId == 'kemboiboniface95@gmail.com' &&
+        data.accountName is string && data.accountName.size() > 0 && data.accountName.size() <= 80 &&
+        isValidPayIdStatus(data.status) &&
+        data.submittedAtLabel is string && data.submittedAtLabel.size() > 0 && data.submittedAtLabel.size() <= 32 &&
+        (!('reviewedBy' in data) || (data.reviewedBy is string && data.reviewedBy.size() <= 180)) &&
+        (!('reviewedAtLabel' in data) || (data.reviewedAtLabel is string && data.reviewedAtLabel.size() <= 32)) &&
+        (!('reviewNote' in data) || (data.reviewNote is string && data.reviewNote.size() <= 300)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidJob(data) {
+      return data.ownerUid == request.auth.uid &&
+        data.ownerUid is string && data.ownerUid.size() > 0 && data.ownerUid.size() <= 128 &&
+        data.ownerUid.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.jobCode is string && data.jobCode.size() > 0 && data.jobCode.size() <= 32 &&
+        data.jobCode.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.title is string && data.title.size() > 0 && data.title.size() <= 140 &&
+        data.clientName is string && data.clientName.size() > 0 && data.clientName.size() <= 120 &&
+        data.address is string && data.address.size() > 0 && data.address.size() <= 240 &&
+        isValidCategory(data.category) &&
+        isValidDateStr(data.date) &&
+        data.startMinutes is number && data.startMinutes >= 0 && data.startMinutes < 1440 &&
+        data.endMinutes is number && data.endMinutes > data.startMinutes && data.endMinutes <= 1440 &&
+        isValidCrewId(data.crewId) &&
+        isValidEquipmentId(data.equipmentId) &&
+        isValidJobStatus(data.status) &&
+        data.estimatedTons is number && data.estimatedTons >= 0 && data.estimatedTons <= 10000 &&
+        data.quoteValue is number && data.quoteValue >= 0 && data.quoteValue <= 10000000 &&
+        data.notes is string && data.notes.size() <= 2000 &&
+        (!('sourceQuoteId' in data) || (data.sourceQuoteId is string && data.sourceQuoteId.size() <= 128 && data.sourceQuoteId.matches('^[a-zA-Z0-9_\\-]*$'))) &&
+        isValidBoundedList(data.checklist, 12) &&
+        (!('jsaSignOff' in data) || isValidJsaSignOff(data.jsaSignOff)) &&
+        (!('asbestosStatus' in data) || isValidAsbestosStatus(data.asbestosStatus)) &&
+        (!('asbestosRegisterUploaded' in data) || data.asbestosRegisterUploaded is bool) &&
+        (!('asbestosRegisterName' in data) || (data.asbestosRegisterName is string && data.asbestosRegisterName.size() <= 160)) &&
+        (!('safeWorkNotificationNumber' in data) || (data.safeWorkNotificationNumber is string && data.safeWorkNotificationNumber.size() <= 64)) &&
+        (!('photos' in data) || isValidBoundedList(data.photos, 12)) &&
+        data.loggedSeconds is number && data.loggedSeconds >= 0 && data.loggedSeconds <= 10000000 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidQuote(data) {
+      return data.ownerUid == request.auth.uid &&
+        data.ownerUid is string && data.ownerUid.size() > 0 && data.ownerUid.size() <= 128 &&
+        data.ownerUid.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.quoteCode is string && data.quoteCode.size() > 0 && data.quoteCode.size() <= 32 &&
+        data.quoteCode.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.presetId is string && data.presetId.size() <= 128 &&
+        data.clientName is string && data.clientName.size() > 0 && data.clientName.size() <= 120 &&
+        data.address is string && data.address.size() > 0 && data.address.size() <= 240 &&
+        data.title is string && data.title.size() > 0 && data.title.size() <= 140 &&
+        isValidCategory(data.category) &&
+        data.subtotal is number && data.subtotal >= 0 && data.subtotal <= 50000000 &&
+        data.mobilizationFee is number && data.mobilizationFee >= 0 && data.mobilizationFee <= 1000000 &&
+        data.tippingFee is number && data.tippingFee >= 0 && data.tippingFee <= 1000000 &&
+        data.marginPercent is number && data.marginPercent >= 0 && data.marginPercent <= 100 &&
+        data.total is number && data.total >= 0 && data.total <= 50000000 &&
+        data.estimatedTons is number && data.estimatedTons >= 0 && data.estimatedTons <= 10000 &&
+        isValidQuoteStatus(data.status) &&
+        data.createdAtLabel is string && data.createdAtLabel.size() <= 32 &&
+        data.notes is string && data.notes.size() <= 2000 &&
+        (!('areaSqM' in data) || (data.areaSqM is number && data.areaSqM >= 0 && data.areaSqM <= 10000000)) &&
+        (!('ratePerSqM' in data) || (data.ratePerSqM is number && data.ratePerSqM >= 0 && data.ratePerSqM <= 100000)) &&
+        (!('gstAmount' in data) || (data.gstAmount is number && data.gstAmount >= 0 && data.gstAmount <= 10000000)) &&
+        (!('currency' in data) || (data.currency is string && (data.currency == 'AUD' || data.currency == 'USD'))) &&
+        (!('addOns' in data) || isValidBoundedList(data.addOns, 10)) &&
+        (!('polygons' in data) || isValidBoundedList(data.polygons, 20)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidDumpTicket(data) {
+      return data.ownerUid == request.auth.uid &&
+        data.ownerUid is string && data.ownerUid.size() > 0 && data.ownerUid.size() <= 128 &&
+        data.ownerUid.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.ticketNumber is string && data.ticketNumber.size() > 0 && data.ticketNumber.size() <= 48 &&
+        data.ticketNumber.matches('^[a-zA-Z0-9_\\-]+$') &&
+        (!('jobId' in data) || (data.jobId is string && data.jobId.size() <= 128 && data.jobId.matches('^[a-zA-Z0-9_\\-]*$'))) &&
+        data.jobTitle is string && data.jobTitle.size() > 0 && data.jobTitle.size() <= 160 &&
+        isValidDateStr(data.date) &&
+        isValidTimeStr(data.time) &&
+        isValidMaterial(data.material) &&
+        data.facilityName is string && data.facilityName.size() > 0 && data.facilityName.size() <= 140 &&
+        isValidEquipmentId(data.vehicleId) &&
+        data.driverName is string && data.driverName.size() > 0 && data.driverName.size() <= 100 &&
+        data.grossTons is number && data.grossTons >= 0 && data.grossTons <= 500 &&
+        data.tareTons is number && data.tareTons >= 0 && data.tareTons <= 500 &&
+        data.netTons is number && data.netTons >= 0 && data.netTons <= 500 &&
+        data.tippingFee is number && data.tippingFee >= 0 && data.tippingFee <= 100000 &&
+        data.manifestCode is string && data.manifestCode.size() <= 64 &&
+        isValidTicketStatus(data.status) &&
+        data.notes is string && data.notes.size() <= 1000 &&
+        (!('receiptPhotoUrl' in data) || (data.receiptPhotoUrl is string && data.receiptPhotoUrl.size() <= 350000)) &&
+        (!('receiptStoragePath' in data) || (data.receiptStoragePath is string && data.receiptStoragePath.size() <= 256)) &&
+        (!('submittedFromField' in data) || data.submittedFromField is bool) &&
+        (!('wasteLocateConsignmentId' in data) || (data.wasteLocateConsignmentId is string && data.wasteLocateConsignmentId.size() <= 64)) &&
+        (!('transporterRego' in data) || (data.transporterRego is string && data.transporterRego.size() <= 32)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidCompliance(data) {
+      return data.ownerUid == request.auth.uid &&
+        data.ownerUid is string && data.ownerUid.size() > 0 && data.ownerUid.size() <= 128 &&
+        data.ownerUid.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.assetName is string && data.assetName.size() > 0 && data.assetName.size() <= 140 &&
+        isValidAssetType(data.assetType) &&
+        data.identifier is string && data.identifier.size() > 0 && data.identifier.size() <= 80 &&
+        data.holder is string && data.holder.size() > 0 && data.holder.size() <= 120 &&
+        isValidDateStr(data.lastVerified) &&
+        isValidDateStr(data.expiryDate) &&
+        isValidComplianceStatus(data.status) &&
+        data.notes is string && data.notes.size() <= 1000 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidJobLead(data) {
+      return data.leadCode is string && data.leadCode.size() > 0 && data.leadCode.size() <= 32 &&
+        data.leadCode.matches('^[a-zA-Z0-9_\\-]+$') &&
+        isValidCategory(data.serviceType) &&
+        data.title is string && data.title.size() > 0 && data.title.size() <= 140 &&
+        (!('suburb' in data) || (data.suburb is string && data.suburb.size() <= 100)) &&
+        data.address is string && data.address.size() >= 4 && data.address.size() <= 240 &&
+        data.description is string && data.description.size() >= 10 && data.description.size() <= 1500 &&
+        isValidLeadTimeline(data.timeline) &&
+        data.contactName is string && data.contactName.size() > 0 && data.contactName.size() <= 120 &&
+        data.contactPhone is string && data.contactPhone.size() >= 6 && data.contactPhone.size() <= 40 &&
+        isValidEmail(data.contactEmail) &&
+        isValidLeadStatus(data.status) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    // ------------------------------------------------------------------
+    // Organization Root Document (PII Isolated — Owner & Super Admin)
+    // ------------------------------------------------------------------
+    match /organizations/{orgId} {
+      allow get: if isValidId(orgId) && (
+        isSuperAdmin() ||
+        (isOrgOwner(orgId) && (resource == null || existing().ownerUid == request.auth.uid))
+      );
+      allow list: if isSuperAdmin();
+
+      allow create: if isOrgOwner(orgId) &&
+        isValidId(orgId) &&
+        incoming().ownerUid == request.auth.uid &&
+        incoming().keys().hasAll([
+          'ownerUid', 'companyName', 'email', 'primaryTrade',
+          'planStatus', 'trialEndsAt', 'seededDemo', 'createdAt', 'updatedAt'
+        ]) &&
+        incoming().keys().hasOnly([
+          'ownerUid', 'companyName', 'abn', 'email', 'primaryTrade',
+          'planStatus', 'trialEndsAt', 'seededDemo', 'createdAt', 'updatedAt'
+        ]) &&
+        incoming().planStatus == 'trial' &&
+        isValidOrganization(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isValidId(orgId) &&
+        isValidOrganization(incoming()) &&
+        incoming().ownerUid == existing().ownerUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          // Tier 1: Organization owner profile/seed updates (cannot change planStatus or trialEndsAt)
+          (
+            isOrgOwner(orgId) &&
+            incoming().planStatus == existing().planStatus &&
+            incoming().trialEndsAt == existing().trialEndsAt &&
+            (
+              incoming().diff(existing()).affectedKeys().hasOnly(['companyName', 'abn', 'primaryTrade', 'updatedAt']) ||
+              incoming().diff(existing()).affectedKeys().hasOnly(['seededDemo', 'updatedAt']) ||
+              incoming().diff(existing()).affectedKeys().hasOnly(['companyName', 'seededDemo', 'updatedAt'])
+            )
+          ) ||
+          // Tier 2: Organization owner submits PayID transfer (can ONLY mark pending_verification, never active)
+          (
+            isOrgOwner(orgId) &&
+            existing().planStatus != 'active' &&
+            incoming().planStatus == 'pending_verification' &&
+            incoming().paymentMethod == 'payid' &&
+            incoming().trialEndsAt == existing().trialEndsAt &&
+            isValidPayIdAmount(incoming().pendingPlanId, incoming().pendingInterval, incoming().pendingAmountAud) &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'planStatus', 'pendingPlanId', 'pendingInterval', 'pendingAmountAud',
+              'payidReference', 'paymentMethod', 'payidSubmittedAt', 'updatedAt'
+            ])
+          ) ||
+          // Tier 3: Verified Super Admin approves/rejects/activates subscriptions
+          (
+            isSuperAdmin() &&
+            (
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'planStatus', 'activePlanId', 'activeInterval', 'paymentMethod', 'updatedAt'
+              ]) ||
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'planStatus', 'updatedAt'
+              ])
+            )
+          )
+        );
+
+      allow delete: if false;
+
+      // ----------------------------------------------------------------
+      // Dispatch Jobs Subcollection
+      // ----------------------------------------------------------------
+      match /jobs/{jobId} {
+        allow get: if isOrgOwner(orgId) && isValidId(orgId) && isValidId(jobId) && existing().ownerUid == request.auth.uid;
+        allow list: if isOrgOwner(orgId) && existing().ownerUid == request.auth.uid;
+
+        allow create: if isOrgOwner(orgId) &&
+          isValidId(orgId) &&
+          isValidId(jobId) &&
+          incoming().keys().hasAll([
+            'ownerUid', 'jobCode', 'title', 'clientName', 'address', 'category',
+            'date', 'startMinutes', 'endMinutes', 'crewId', 'equipmentId', 'status',
+            'estimatedTons', 'quoteValue', 'notes', 'checklist', 'loggedSeconds',
+            'createdAt', 'updatedAt'
+          ]) &&
+          incoming().keys().hasOnly([
+            'ownerUid', 'jobCode', 'title', 'clientName', 'address', 'category',
+            'date', 'startMinutes', 'endMinutes', 'crewId', 'equipmentId', 'status',
+            'estimatedTons', 'quoteValue', 'notes', 'sourceQuoteId', 'checklist',
+            'jsaSignOff', 'asbestosStatus', 'asbestosRegisterUploaded',
+            'asbestosRegisterName', 'safeWorkNotificationNumber', 'photos',
+            'loggedSeconds', 'createdAt', 'updatedAt'
+          ]) &&
+          isValidJob(incoming()) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          parentOrgExists(orgId);
+
+        allow update: if isOrgOwner(orgId) &&
+          isValidId(orgId) &&
+          isValidId(jobId) &&
+          isValidJob(incoming()) &&
+          incoming().ownerUid == existing().ownerUid &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          parentOrgExists(orgId) &&
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'title', 'clientName', 'address', 'category', 'date', 'startMinutes',
+              'endMinutes', 'crewId', 'equipmentId', 'status', 'estimatedTons',
+              'quoteValue', 'notes', 'asbestosStatus', 'asbestosRegisterUploaded',
+              'asbestosRegisterName', 'safeWorkNotificationNumber', 'updatedAt'
+            ]) ||
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']) ||
+            incoming().diff(existing()).affectedKeys().hasOnly(['checklist', 'updatedAt']) ||
+            incoming().diff(existing()).affectedKeys().hasOnly(['jsaSignOff', 'updatedAt']) ||
+            incoming().diff(existing()).affectedKeys().hasOnly(['checklist', 'jsaSignOff', 'updatedAt']) ||
+            incoming().diff(existing()).affectedKeys().hasOnly(['photos', 'updatedAt']) ||
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'asbestosStatus', 'asbestosRegisterUploaded', 'asbestosRegisterName',
+              'safeWorkNotificationNumber', 'updatedAt'
+            ])
+          );
+
+        allow delete: if isOrgOwner(orgId) && isValidId(orgId) && isValidId(jobId) && existing().ownerUid == request.auth.uid;
+      }
+
+      // ----------------------------------------------------------------
+      // Aerial Quotes Subcollection
+      // ----------------------------------------------------------------
+      match /quotes/{quoteId} {
+        allow get: if isOrgOwner(orgId) && isValidId(orgId) && isValidId(quoteId) && existing().ownerUid == request.auth.uid;
+        allow list: if isOrgOwner(orgId) && existing().ownerUid == request.auth.uid;
+
+        allow create: if isOrgOwner(orgId) &&
+          isValidId(orgId) &&
+          isValidId(quoteId) &&
+          incoming().keys().hasAll([
+            'ownerUid', 'quoteCode', 'presetId', 'clientName', 'address', 'title',
+            'category', 'subtotal', 'mobilizationFee', 'tippingFee', 'marginPercent',
+            'total', 'estimatedTons', 'status', 'createdAtLabel', 'notes',
+            'createdAt', 'updatedAt'
+          ]) &&
+          incoming().keys().hasOnly([
+            'ownerUid', 'quoteCode', 'presetId', 'clientName', 'address', 'title',
+            'category', 'subtotal', 'mobilizationFee', 'tippingFee', 'marginPercent',
+            'total', 'estimatedTons', 'status', 'createdAtLabel', 'notes',
+            'areaSqM', 'ratePerSqM', 'gstAmount', 'currency', 'addOns', 'polygons',
+            'createdAt', 'updatedAt'
+          ]) &&
+          isValidQuote(incoming()) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          parentOrgExists(orgId);
+
+        allow update: if isOrgOwner(orgId) &&
+          isValidId(orgId) &&
+          isValidId(quoteId) &&
+          isValidQuote(incoming()) &&
+          incoming().ownerUid == existing().ownerUid &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          parentOrgExists(orgId) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+
+        allow delete: if isOrgOwner(orgId) && isValidId(orgId) && isValidId(quoteId) && existing().ownerUid == request.auth.uid;
+      }
+
+      // ----------------------------------------------------------------
+      // Dump Tickets Subcollection
+      // ----------------------------------------------------------------
+      match /dumpTickets/{ticketId} {
+        allow get: if isOrgOwner(orgId) && isValidId(orgId) && isValidId(ticketId) && existing().ownerUid == request.auth.uid;
+        allow list: if isOrgOwner(orgId) && existing().ownerUid == request.auth.uid;
+
+        allow create: if isOrgOwner(orgId) &&
+          isValidId(orgId) &&
+          isValidId(ticketId) &&
+          incoming().keys().hasAll([
+            'ownerUid', 'ticketNumber', 'jobTitle', 'date', 'time', 'material',
+            'facilityName', 'vehicleId', 'driverName', 'grossTons', 'tareTons',
+            'netTons', 'tippingFee', 'manifestCode', 'status', 'notes',
+            'createdAt', 'updatedAt'
+          ]) &&
+          incoming().keys().hasOnly([
+            'ownerUid', 'ticketNumber', 'jobId', 'jobTitle', 'date', 'time', 'material',
+            'facilityName', 'vehicleId', 'driverName', 'grossTons', 'tareTons',
+            'netTons', 'tippingFee', 'manifestCode', 'status', 'notes',
+            'receiptPhotoUrl', 'receiptStoragePath', 'submittedFromField',
+            'wasteLocateConsignmentId', 'transporterRego',
+            'createdAt', 'updatedAt'
+          ]) &&
+          isValidDumpTicket(incoming()) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          parentOrgExists(orgId);
+
+        allow update: if isOrgOwner(orgId) &&
+          isValidId(orgId) &&
+          isValidId(ticketId) &&
+          isValidDumpTicket(incoming()) &&
+          incoming().ownerUid == existing().ownerUid &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          parentOrgExists(orgId) &&
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']) ||
+            incoming().diff(existing()).affectedKeys().hasOnly(['receiptPhotoUrl', 'receiptStoragePath', 'updatedAt'])
+          );
+
+        allow delete: if isOrgOwner(orgId) && isValidId(orgId) && isValidId(ticketId) && existing().ownerUid == request.auth.uid;
+      }
+
+      // ----------------------------------------------------------------
+      // Compliance Records Subcollection
+      // ----------------------------------------------------------------
+      match /compliance/{recordId} {
+        allow get: if isOrgOwner(orgId) && isValidId(orgId) && isValidId(recordId) && existing().ownerUid == request.auth.uid;
+        allow list: if isOrgOwner(orgId) && existing().ownerUid == request.auth.uid;
+
+        allow create: if isOrgOwner(orgId) &&
+          isValidId(orgId) &&
+          isValidId(recordId) &&
+          incoming().keys().hasAll([
+            'ownerUid', 'assetName', 'assetType', 'identifier', 'holder',
+            'lastVerified', 'expiryDate', 'status', 'notes', 'createdAt', 'updatedAt'
+          ]) &&
+          incoming().keys().hasOnly([
+            'ownerUid', 'assetName', 'assetType', 'identifier', 'holder',
+            'lastVerified', 'expiryDate', 'status', 'notes', 'createdAt', 'updatedAt'
+          ]) &&
+          isValidCompliance(incoming()) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          parentOrgExists(orgId);
+
+        allow update: if isOrgOwner(orgId) &&
+          isValidId(orgId) &&
+          isValidId(recordId) &&
+          isValidCompliance(incoming()) &&
+          incoming().ownerUid == existing().ownerUid &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          parentOrgExists(orgId) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'lastVerified', 'updatedAt']);
+
+        allow delete: if isOrgOwner(orgId) && isValidId(orgId) && isValidId(recordId) && existing().ownerUid == request.auth.uid;
+      }
+    }
+
+    // ------------------------------------------------------------------
+    // Public Homeowner Job Request Portal (job_leads)
+    // Public write-only submission; contractor-only read & status mark
+    // ------------------------------------------------------------------
+    match /job_leads/{leadId} {
+      allow get: if isEligibleUser() && isValidId(leadId) && hasOrgProfile();
+      allow list: if isEligibleUser() && existing().status in ['open', 'quoted'] && hasOrgProfile();
+
+      allow create: if isValidId(leadId) &&
+        incoming().keys().hasAll([
+          'leadCode', 'serviceType', 'title', 'address', 'description',
+          'timeline', 'contactName', 'contactPhone', 'contactEmail',
+          'status', 'createdAt', 'updatedAt'
+        ]) &&
+        incoming().keys().hasOnly([
+          'leadCode', 'serviceType', 'title', 'suburb', 'address', 'description',
+          'timeline', 'contactName', 'contactPhone', 'contactEmail',
+          'status', 'createdAt', 'updatedAt'
+        ]) &&
+        incoming().status == 'open' &&
+        isValidJobLead(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isEligibleUser() &&
+        isValidId(leadId) &&
+        isValidJobLead(incoming()) &&
+        existing().status != 'closed' &&
+        incoming().status == 'quoted' &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']) &&
+        hasOrgProfile();
+
+      allow delete: if false;
+    }
+
+    // ------------------------------------------------------------------
+    // Australian PayID Payment Submissions (payid_payments)
+    // Org owner creates pending transfer & reads own; Super Admin approves/rejects
+    // ------------------------------------------------------------------
+    match /payid_payments/{paymentId} {
+      allow get: if isValidId(paymentId) && (
+        isSuperAdmin() ||
+        (isEligibleUser() && existing().orgId == request.auth.uid)
+      );
+      allow list: if isSuperAdmin() || (isEligibleUser() && existing().orgId == request.auth.uid);
+
+      allow create: if isEligibleUser() &&
+        isValidId(paymentId) &&
+        incoming().orgId == request.auth.uid &&
+        incoming().ownerUid == request.auth.uid &&
+        incoming().status == 'pending_verification' &&
+        incoming().keys().hasAll([
+          'orgId', 'ownerUid', 'companyName', 'companyEmail', 'planId', 'planName',
+          'interval', 'amountAud', 'currency', 'reference', 'payId', 'accountName',
+          'status', 'submittedAtLabel', 'createdAt', 'updatedAt'
+        ]) &&
+        incoming().keys().hasOnly([
+          'orgId', 'ownerUid', 'companyName', 'abn', 'companyEmail', 'planId', 'planName',
+          'interval', 'amountAud', 'currency', 'reference', 'payId', 'accountName',
+          'status', 'submittedAtLabel', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidPayIdPayment(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        parentOrgExists(incoming().orgId);
+
+      allow update: if isSuperAdmin() &&
+        isValidId(paymentId) &&
+        isValidPayIdPayment(incoming()) &&
+        existing().status == 'pending_verification' &&
+        incoming().status in ['approved', 'rejected'] &&
+        incoming().orgId == existing().orgId &&
+        incoming().ownerUid == existing().ownerUid &&
+        incoming().planId == existing().planId &&
+        incoming().interval == existing().interval &&
+        incoming().amountAud == existing().amountAud &&
+        incoming().reference == existing().reference &&
+        incoming().payId == existing().payId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'status', 'reviewedBy', 'reviewedAtLabel', 'reviewNote', 'updatedAt'
+        ]);
+
+      allow delete: if false;
+    }
+  }
+}

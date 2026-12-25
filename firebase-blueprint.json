@@ -1,0 +1,815 @@
+{
+  "entities": {
+    "Organization": {
+      "title": "Organization",
+      "description": "Isolated tenant workspace profile for a TerraTrack contracting company.",
+      "type": "object",
+      "properties": {
+        "ownerUid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the organization owner.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "companyName": {
+          "type": "string",
+          "description": "Display name of the contracting company.",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "abn": {
+          "type": "string",
+          "description": "Optional Australian Business Number (ABN).",
+          "maxLength": 24
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "description": "Owner email address (PII, owner-read only).",
+          "minLength": 3,
+          "maxLength": 180
+        },
+        "primaryTrade": {
+          "type": "string",
+          "enum": ["tree_service", "demolition", "landscaping", "multi_trade"],
+          "description": "Primary trade specialty for the contracting company."
+        },
+        "planStatus": {
+          "type": "string",
+          "enum": ["trial", "pending_verification", "active"],
+          "description": "Subscription status of the organization workspace."
+        },
+        "trialEndsAt": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+          "minLength": 10,
+          "maxLength": 10,
+          "description": "End date (YYYY-MM-DD) for the 7-day free trial."
+        },
+        "activePlanId": {
+          "type": "string",
+          "enum": ["starter", "growth", "pro_fleet"],
+          "description": "Currently active paid plan ID."
+        },
+        "activeInterval": {
+          "type": "string",
+          "enum": ["monthly", "annual"],
+          "description": "Currently active billing interval."
+        },
+        "pendingPlanId": {
+          "type": "string",
+          "enum": ["starter", "growth", "pro_fleet"],
+          "description": "Plan ID awaiting PayID verification."
+        },
+        "pendingInterval": {
+          "type": "string",
+          "enum": ["monthly", "annual"],
+          "description": "Billing interval awaiting PayID verification."
+        },
+        "pendingAmountAud": {
+          "type": "number",
+          "description": "Exact AUD transfer amount submitted via PayID."
+        },
+        "payidReference": {
+          "type": "string",
+          "maxLength": 48,
+          "description": "Unique company PayID payment reference."
+        },
+        "paymentMethod": {
+          "type": "string",
+          "enum": ["stripe", "payid"],
+          "description": "Selected subscription payment method."
+        },
+        "payidSubmittedAt": {
+          "type": "string",
+          "maxLength": 32,
+          "description": "Date label when PayID transfer was submitted."
+        },
+        "seededDemo": {
+          "type": "boolean",
+          "description": "Whether initial sample contractor records were loaded."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last-updated timestamp."
+        }
+      },
+      "required": [
+        "ownerUid",
+        "companyName",
+        "email",
+        "primaryTrade",
+        "planStatus",
+        "trialEndsAt",
+        "seededDemo",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "DispatchJob": {
+      "title": "DispatchJob",
+      "description": "Scheduled crew and heavy equipment job with mandatory JSA checklist, asbestos compliance, and digital signature.",
+      "type": "object",
+      "properties": {
+        "ownerUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "jobCode": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 140
+        },
+        "clientName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "address": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 240
+        },
+        "category": {
+          "type": "string",
+          "enum": ["tree", "demolition", "landscaping"]
+        },
+        "date": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+          "minLength": 10,
+          "maxLength": 10
+        },
+        "startMinutes": {
+          "type": "number"
+        },
+        "endMinutes": {
+          "type": "number"
+        },
+        "crewId": {
+          "type": "string",
+          "enum": ["crew-a", "crew-b", "crew-c"]
+        },
+        "equipmentId": {
+          "type": "string",
+          "enum": ["eq-cat320", "eq-vermeer", "eq-tipper"]
+        },
+        "status": {
+          "type": "string",
+          "enum": ["scheduled", "en_route", "on_site", "completed"]
+        },
+        "estimatedTons": {
+          "type": "number"
+        },
+        "quoteValue": {
+          "type": "number"
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 2000
+        },
+        "sourceQuoteId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "checklist": {
+          "type": "array",
+          "description": "Bounded mandatory JSA safety checklist items (max 12)."
+        },
+        "jsaSignOff": {
+          "type": "object",
+          "description": "Optional digital JSA sign-off payload (signedBy, signedAt, signatureDataUrl)."
+        },
+        "asbestosStatus": {
+          "type": "string",
+          "enum": ["clear", "non_friable", "friable"],
+          "description": "Asbestos classification for demolition jobs."
+        },
+        "asbestosRegisterUploaded": {
+          "type": "boolean",
+          "description": "Whether an Asbestos Register or Survey document is confirmed uploaded."
+        },
+        "asbestosRegisterName": {
+          "type": "string",
+          "maxLength": 160,
+          "description": "Filename or reference of the uploaded Asbestos Register / Survey."
+        },
+        "safeWorkNotificationNumber": {
+          "type": "string",
+          "maxLength": 64,
+          "description": "SafeWork notification reference number required before starting demolition."
+        },
+        "photos": {
+          "type": "array",
+          "description": "Bounded list of site progress photos attached to the daily job report (max 12)."
+        },
+        "loggedSeconds": {
+          "type": "number"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerUid",
+        "jobCode",
+        "title",
+        "clientName",
+        "address",
+        "category",
+        "date",
+        "startMinutes",
+        "endMinutes",
+        "crewId",
+        "equipmentId",
+        "status",
+        "estimatedTons",
+        "quoteValue",
+        "notes",
+        "checklist",
+        "loggedSeconds",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SavedQuote": {
+      "title": "SavedQuote",
+      "description": "Aerial satellite polygon quote with area in m2, add-ons, GST, and AUD total.",
+      "type": "object",
+      "properties": {
+        "ownerUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "quoteCode": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "presetId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "clientName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "address": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 240
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 140
+        },
+        "category": {
+          "type": "string",
+          "enum": ["tree", "demolition", "landscaping"]
+        },
+        "subtotal": {
+          "type": "number"
+        },
+        "mobilizationFee": {
+          "type": "number"
+        },
+        "tippingFee": {
+          "type": "number"
+        },
+        "marginPercent": {
+          "type": "number"
+        },
+        "total": {
+          "type": "number"
+        },
+        "estimatedTons": {
+          "type": "number"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["draft", "sent", "approved"]
+        },
+        "createdAtLabel": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 2000
+        },
+        "areaSqM": {
+          "type": "number"
+        },
+        "ratePerSqM": {
+          "type": "number"
+        },
+        "gstAmount": {
+          "type": "number"
+        },
+        "currency": {
+          "type": "string",
+          "enum": ["AUD", "USD"]
+        },
+        "addOns": {
+          "type": "array",
+          "description": "Bounded list of quote add-ons (max 10)."
+        },
+        "polygons": {
+          "type": "array",
+          "description": "Bounded list of drawn polygon summaries (max 20)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerUid",
+        "quoteCode",
+        "presetId",
+        "clientName",
+        "address",
+        "title",
+        "category",
+        "subtotal",
+        "mobilizationFee",
+        "tippingFee",
+        "marginPercent",
+        "total",
+        "estimatedTons",
+        "status",
+        "createdAtLabel",
+        "notes",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "DumpTicket": {
+      "title": "DumpTicket",
+      "description": "Weighbridge disposal docket with net tonnage, WasteLocate info, and optional receipt photo.",
+      "type": "object",
+      "properties": {
+        "ownerUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ticketNumber": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 48,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "jobId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "jobTitle": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "date": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+          "minLength": 10,
+          "maxLength": 10
+        },
+        "time": {
+          "type": "string",
+          "pattern": "^\\d{2}:\\d{2}$",
+          "minLength": 5,
+          "maxLength": 5
+        },
+        "material": {
+          "type": "string",
+          "enum": ["green_waste", "concrete_rubble", "mixed_demo", "asbestos_hazmat", "soil_fill"]
+        },
+        "facilityName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 140
+        },
+        "vehicleId": {
+          "type": "string",
+          "enum": ["eq-cat320", "eq-vermeer", "eq-tipper"]
+        },
+        "driverName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "grossTons": {
+          "type": "number"
+        },
+        "tareTons": {
+          "type": "number"
+        },
+        "netTons": {
+          "type": "number"
+        },
+        "tippingFee": {
+          "type": "number"
+        },
+        "manifestCode": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "status": {
+          "type": "string",
+          "enum": ["verified", "pending_manifest", "flagged"]
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "receiptPhotoUrl": {
+          "type": "string",
+          "maxLength": 350000
+        },
+        "receiptStoragePath": {
+          "type": "string",
+          "maxLength": 256
+        },
+        "submittedFromField": {
+          "type": "boolean"
+        },
+        "wasteLocateConsignmentId": {
+          "type": "string",
+          "maxLength": 64,
+          "description": "NSW EPA WasteLocate Consignment ID required for Asbestos Waste loads."
+        },
+        "transporterRego": {
+          "type": "string",
+          "maxLength": 32,
+          "description": "Licensed asbestos waste transporter vehicle registration number."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerUid",
+        "ticketNumber",
+        "jobTitle",
+        "date",
+        "time",
+        "material",
+        "facilityName",
+        "vehicleId",
+        "driverName",
+        "grossTons",
+        "tareTons",
+        "netTons",
+        "tippingFee",
+        "manifestCode",
+        "status",
+        "notes",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ComplianceRecord": {
+      "title": "ComplianceRecord",
+      "description": "Heavy plant inspection, operator license, or public liability insurance record.",
+      "type": "object",
+      "properties": {
+        "ownerUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "assetName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 140
+        },
+        "assetType": {
+          "type": "string",
+          "enum": ["equipment", "license", "insurance"]
+        },
+        "identifier": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "holder": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "lastVerified": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+          "minLength": 10,
+          "maxLength": 10
+        },
+        "expiryDate": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+          "minLength": 10,
+          "maxLength": 10
+        },
+        "status": {
+          "type": "string",
+          "enum": ["valid", "expiring_soon", "expired"]
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerUid",
+        "assetName",
+        "assetType",
+        "identifier",
+        "holder",
+        "lastVerified",
+        "expiryDate",
+        "status",
+        "notes",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "JobLead": {
+      "title": "JobLead",
+      "description": "Public homeowner or builder job request submitted from the Landing Page portal for contractors to quote.",
+      "type": "object",
+      "properties": {
+        "leadCode": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "serviceType": {
+          "type": "string",
+          "enum": ["tree", "demolition", "landscaping"]
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 140
+        },
+        "suburb": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "address": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 240
+        },
+        "description": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 1500
+        },
+        "timeline": {
+          "type": "string",
+          "enum": ["standard", "urgent"]
+        },
+        "contactName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "contactPhone": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 40
+        },
+        "contactEmail": {
+          "type": "string",
+          "format": "email",
+          "minLength": 3,
+          "maxLength": 180,
+          "pattern": "^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["open", "quoted", "closed"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "leadCode",
+        "serviceType",
+        "title",
+        "address",
+        "description",
+        "timeline",
+        "contactName",
+        "contactPhone",
+        "contactEmail",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PayIdPayment": {
+      "title": "PayIdPayment",
+      "description": "Australian PayID bank transfer submission awaiting Super Admin verification and subscription activation.",
+      "type": "object",
+      "properties": {
+        "orgId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "companyName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "abn": {
+          "type": "string",
+          "maxLength": 24
+        },
+        "companyEmail": {
+          "type": "string",
+          "format": "email",
+          "minLength": 3,
+          "maxLength": 180,
+          "pattern": "^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$"
+        },
+        "planId": {
+          "type": "string",
+          "enum": ["starter", "growth", "pro_fleet"]
+        },
+        "planName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "interval": {
+          "type": "string",
+          "enum": ["monthly", "annual"]
+        },
+        "amountAud": {
+          "type": "number"
+        },
+        "currency": {
+          "type": "string",
+          "enum": ["AUD"]
+        },
+        "reference": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 48,
+          "pattern": "^[A-Z0-9\\-]+$"
+        },
+        "payId": {
+          "type": "string",
+          "format": "email",
+          "minLength": 3,
+          "maxLength": 180
+        },
+        "accountName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending_verification", "approved", "rejected"]
+        },
+        "submittedAtLabel": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32
+        },
+        "reviewedBy": {
+          "type": "string",
+          "maxLength": 180
+        },
+        "reviewedAtLabel": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "reviewNote": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "orgId",
+        "ownerUid",
+        "companyName",
+        "companyEmail",
+        "planId",
+        "planName",
+        "interval",
+        "amountAud",
+        "currency",
+        "reference",
+        "payId",
+        "accountName",
+        "status",
+        "submittedAtLabel",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/organizations/{orgId}": {
+      "schema": { "$ref": "#/entities/Organization" },
+      "description": "Private organization workspace profile owned by the authenticated user (orgId == request.auth.uid)."
+    },
+    "/organizations/{orgId}/jobs/{jobId}": {
+      "schema": { "$ref": "#/entities/DispatchJob" },
+      "description": "Scheduled dispatch jobs, equipment allocations, asbestos compliance, JSA checklist, and sign-off records."
+    },
+    "/organizations/{orgId}/quotes/{quoteId}": {
+      "schema": { "$ref": "#/entities/SavedQuote" },
+      "description": "Saved aerial polygon quotes with AUD pricing, add-ons, and 10% GST."
+    },
+    "/organizations/{orgId}/dumpTickets/{ticketId}": {
+      "schema": { "$ref": "#/entities/DumpTicket" },
+      "description": "Weighbridge dump tickets, AI-scanned fields, WasteLocate details, and disposal receipt photo links."
+    },
+    "/organizations/{orgId}/compliance/{recordId}": {
+      "schema": { "$ref": "#/entities/ComplianceRecord" },
+      "description": "Equipment, license, and insurance compliance records."
+    },
+    "/job_leads/{leadId}": {
+      "schema": { "$ref": "#/entities/JobLead" },
+      "description": "Publicly submittable homeowner/builder job requests readable only by registered TerraTrack contractors."
+    },
+    "/payid_payments/{paymentId}": {
+      "schema": { "$ref": "#/entities/PayIdPayment" },
+      "description": "Australian PayID transfer records readable by the submitting org owner and verified Super Admin for approval."
+    }
+  }
+}

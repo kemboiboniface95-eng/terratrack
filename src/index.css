@@ -1,0 +1,137 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Archivo", "Manrope", system-ui, sans-serif;
+  --font-sans: "Manrope", system-ui, -apple-system, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace;
+
+  --color-slate-canvas: #0b1117;
+  --color-slate-rail: #0f1722;
+  --color-slate-surface: #131c29;
+  --color-slate-elevated: #182334;
+  --color-slate-line: #233043;
+  --color-slate-line-strong: #32445e;
+
+  --color-forest-500: #16a34a;
+  --color-forest-600: #15803d;
+  --color-forest-700: #166534;
+  --color-forest-900: #0c2618;
+
+  --color-amber-400: #fbbf24;
+  --color-amber-500: #f59e0b;
+  --color-amber-600: #d97706;
+  --color-amber-700: #b45309;
+  --color-amber-900: #2b1b06;
+}
+
+@layer base {
+  html {
+    font-size: 16px;
+  }
+
+  html,
+  body {
+    background-color: #0b1117;
+    color: #f1f5f9;
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    letter-spacing: 0.005em;
+    overflow-x: hidden;
+    max-width: 100%;
+  }
+
+  body {
+    font-size: 0.875rem;
+    line-height: 1.5;
+  }
+
+  h1,
+  h2,
+  h3 {
+    font-family: var(--font-display);
+    text-wrap: balance;
+  }
+
+  h1 {
+    font-size: 1.375rem;
+    line-height: 1.3;
+  }
+
+  h2 {
+    font-size: 1.125rem;
+    line-height: 1.35;
+  }
+
+  h3 {
+    font-size: 1rem;
+    line-height: 1.4;
+  }
+
+  button,
+  a,
+  input,
+  select,
+  textarea {
+    outline-color: #f59e0b;
+  }
+
+  button:focus-visible,
+  a:focus-visible,
+  input:focus-visible,
+  select:focus-visible,
+  textarea:focus-visible {
+    outline: 2px solid #f59e0b;
+    outline-offset: 2px;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Subtle dark slate scrollbars */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: #0b1117;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #233043;
+  border-radius: 4px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #32445e;
+}
+
+/* Subtle diagonal hazard stripe strictly for conflict overlays */
+.conflict-stripes {
+  background-image: repeating-linear-gradient(
+    -45deg,
+    rgba(220, 38, 38, 0.14),
+    rgba(220, 38, 38, 0.14) 8px,
+    rgba(69, 10, 10, 0.38) 8px,
+    rgba(69, 10, 10, 0.38) 16px
+  );
+}
+
+/* Subtle blueprint grid for empty map loading / fallback */
+.aerial-fallback-grid {
+  background-color: #0f1722;
+  background-image:
+    linear-gradient(to right, rgba(35, 48, 67, 0.45) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(35, 48, 67, 0.45) 1px, transparent 1px);
+  background-size: 32px 32px;
+}
+
+@media print {
+  body {
+    background: #ffffff !important;
+    color: #0f172a !important;
+  }
+}
