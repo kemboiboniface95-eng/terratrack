@@ -486,7 +486,13 @@ export function PublicLandingPage({
                     <div className="space-y-2">
                       <button
                         type="button"
-                        onClick={() => onOpenAuth('signup', plan.id)}
+                        onClick={() => {
+                          if (plan.id === 'starter') {
+                            window.location.href = 'https://buy.stripe.com/eVqcMY7sJcxp80C1CY00003';
+                            return;
+                          }
+                          onOpenAuth('signup', plan.id);
+                        }}
                         className={`w-full px-4 py-2.5 rounded-lg text-sm font-semibold transition-colors whitespace-nowrap ${
                           plan.popular
                             ? 'bg-amber-500 hover:bg-amber-400 text-slate-950'

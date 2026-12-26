@@ -1287,7 +1287,13 @@ export function AuthScreen({
                     <div className="space-y-2">
                       <button
                         type="button"
-                        onClick={handleStartTrialFromPricing}
+                        onClick={() => {
+                          if (plan.id === 'starter') {
+                            window.location.href = 'https://buy.stripe.com/eVqcMY7sJcxp80C1CY00003';
+                            return;
+                          }
+                          handleStartTrialFromPricing();
+                        }}
                         className={`w-full px-4 py-2.5 rounded-xl text-sm font-semibold transition-colors ${
                           plan.popular
                             ? 'bg-amber-500 hover:bg-amber-400 text-slate-950'
