@@ -11,7 +11,6 @@ import type { BillingInterval, PlanId } from '../types';
 import {
   BILLING_PLANS,
   PRICING_SUBTITLE,
-  SUPER_ADMIN_EMAIL,
   getPlanPricing,
 } from '../data/billing';
 import { formatAUD } from '../utils/schedule';
@@ -74,7 +73,7 @@ const TRADES = [
   },
 ];
 
-const CONTACT_EMAIL = SUPER_ADMIN_EMAIL;
+const CONTACT_EMAIL = 'support@terratrackcivil.com';
 
 function BrandMark() {
   return (
