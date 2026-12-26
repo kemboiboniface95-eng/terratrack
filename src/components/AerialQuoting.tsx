@@ -25,6 +25,7 @@ import {
   X,
 } from 'lucide-react';
 import { ClientQuoteModal } from './ClientQuoteModal';
+import { useGoogleMapsApiKey } from '../hooks/useGoogleMapsApiKey';
 import type {
   DrawnPolygonSummary,
   JobCategory,
@@ -90,8 +91,6 @@ const INITIAL_ADDONS: QuoteAddOn[] = [
   { key: 'asbestos_clearance', label: 'Asbestos Clearance', price: 1250, selected: false },
   { key: 'soil_mulch', label: 'Soil/Mulch Supply', price: 680, selected: false },
 ];
-
-const GOOGLE_MAPS_API_KEY = import.meta.env.VITE_GOOGLE_MAPS_API_KEY as string | undefined;
 
 function isQuotaError(err: unknown): boolean {
   const msg = String(err ?? '');
@@ -874,6 +873,7 @@ export function AerialQuoting({
   onDeleteQuote,
   onConvertToJob,
 }: AerialQuotingProps) {
+  const { apiKey: mapsApiKey, loading: mapsKeyLoading } = useGoogleMapsApiKey();
   const [previewQuote, setPreviewQuote] = useState<SavedQuote | null>(null);
   const [trade, setTrade] = useState<JobCategory>('tree');
   const [drawMode, setDrawMode] = useState<MapDrawMode>('polygon');
@@ -1055,9 +1055,9 @@ export function AerialQuoting({
       <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_360px] 2xl:grid-cols-[minmax(0,1fr)_400px] gap-4 sm:gap-6 items-start min-w-0">
         {/* Left: Satellite Map + Drawn Polygons List */}
         <div className="space-y-4 min-w-0">
-          {GOOGLE_MAPS_API_KEY ? (
+          {mapsApiKey ? (
             <APIProvider
-              apiKey={GOOGLE_MAPS_API_KEY}
+              apiKey={mapsApiKey}
               libraries={['geometry', 'marker', 'places']}
               language="en"
               region="AU"
@@ -1078,6 +1078,12 @@ export function AerialQuoting({
                 addressPrefill={addressPrefill}
               />
             </APIProvider>
+          ) : mapsKeyLoading ? (
+            <div className="h-[500px] border border-[#233043] rounded-xl aerial-fallback-grid flex flex-col items-center justify-center p-8 text-center gap-3">
+              <p className="text-sm font-medium text-slate-300">
+                Loading Google Maps satellite view...
+              </p>
+            </div>
           ) : (
             <div className="h-[500px] border border-[#233043] rounded-xl aerial-fallback-grid flex flex-col items-center justify-center p-8 text-center gap-3">
               <AlertTriangle className="w-8 h-8 text-amber-400" />
@@ -1085,7 +1091,8 @@ export function AerialQuoting({
                 Google Maps API Key Required
               </h2>
               <p className="text-xs text-slate-300 max-w-md leading-relaxed">
-                Configure <span className="font-mono text-amber-300">VITE_GOOGLE_MAPS_API_KEY</span>{' '}
+                Configure <span className="font-mono text-amber-300">GOOGLE_MAPS_PLATFORM_KEY</span>{' '}
+                (or <span className="font-mono text-amber-300">VITE_GOOGLE_MAPS_API_KEY</span>)
                 in your AI Studio Google Maps settings or Secrets panel to load live satellite imagery and polygon measurement.
               </p>
             </div>

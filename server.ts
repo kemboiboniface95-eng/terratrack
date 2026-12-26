@@ -133,12 +133,162 @@ function verifyStripeWebhookSignature(
 
 function getSafeStripeSecretKeyGlobal(): string | null {
   const raw = (process.env.STRIPE_SECRET_KEY || '').trim();
-  return raw.startsWith('sk_') || raw.startsWith('rk_') ? raw : null;
+  if (!raw || raw.length < 24 || /\s/.test(raw)) return null;
+  return /^(sk|rk)_(test|live)_[a-zA-Z0-9]+$/.test(raw) ? raw : null;
+}
+
+function getStripeKeyMode(key: string | null): 'live' | 'test' | null {
+  if (!key) return null;
+  if (key.includes('_live_')) return 'live';
+  if (key.includes('_test_')) return 'test';
+  return null;
 }
 
 function getSafeStripeWebhookSecret(): string | null {
   const raw = (process.env.STRIPE_WEBHOOK_SECRET || '').trim();
-  return raw.startsWith('whsec_') ? raw : null;
+  if (!raw || /\s/.test(raw)) return null;
+  return raw.startsWith('whsec_') && raw.length >= 16 ? raw : null;
+}
+
+const STRIPE_TIMEOUT_MS = 10_000;
+
+interface StripeFetchResult<T = Record<string, unknown>> {
+  ok: boolean;
+  status: number;
+  timedOut: boolean;
+  data: T | null;
+  errorMessage: string | null;
+  errorCode: string | null;
+  errorType: string | null;
+}
+
+async function fetchStripeJson<T = Record<string, unknown>>(
+  url: string,
+  options: {
+    method?: 'GET' | 'POST';
+    secretKey: string;
+    body?: string;
+    timeoutMs?: number;
+  }
+): Promise<StripeFetchResult<T>> {
+  const controller = new AbortController();
+  const timeoutMs = options.timeoutMs ?? STRIPE_TIMEOUT_MS;
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const headers: Record<string, string> = {
+      Authorization: `Bearer ${options.secretKey}`,
+      Accept: 'application/json',
+    };
+    if (options.method === 'POST') {
+      headers['Content-Type'] = 'application/x-www-form-urlencoded';
+    }
+    const res = await fetch(url, {
+      method: options.method ?? 'GET',
+      headers,
+      body: options.body,
+      signal: controller.signal,
+    });
+    const rawText = await res.text();
+    let parsed: (T & { error?: { message?: string; code?: string; type?: string } }) | null = null;
+    if (rawText) {
+      try {
+        parsed = JSON.parse(rawText) as T & {
+          error?: { message?: string; code?: string; type?: string };
+        };
+      } catch {
+        parsed = null;
+      }
+    }
+    if (!res.ok) {
+      return {
+        ok: false,
+        status: res.status,
+        timedOut: false,
+        data: parsed,
+        errorMessage:
+          parsed?.error?.message ||
+          `Stripe returned HTTP ${res.status} without a JSON error payload.`,
+        errorCode: parsed?.error?.code ?? null,
+        errorType: parsed?.error?.type ?? null,
+      };
+    }
+    if (!parsed) {
+      return {
+        ok: false,
+        status: res.status,
+        timedOut: false,
+        data: null,
+        errorMessage: 'Stripe returned an empty or non-JSON response.',
+        errorCode: null,
+        errorType: 'api_error',
+      };
+    }
+    return {
+      ok: true,
+      status: res.status,
+      timedOut: false,
+      data: parsed,
+      errorMessage: null,
+      errorCode: null,
+      errorType: null,
+    };
+  } catch (err) {
+    const isAbort =
+      err instanceof Error && (err.name === 'AbortError' || err.name === 'TimeoutError');
+    return {
+      ok: false,
+      status: isAbort ? 504 : 502,
+      timedOut: isAbort,
+      data: null,
+      errorMessage: isAbort
+        ? `Stripe API request timed out after ${Math.round(timeoutMs / 1000)}s.`
+        : err instanceof Error
+        ? err.message
+        : 'Unable to reach Stripe API.',
+      errorCode: isAbort ? 'timeout' : 'network_error',
+      errorType: isAbort ? 'api_connection_error' : 'api_connection_error',
+    };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function mapStripeFailureToHttp(result: StripeFetchResult<unknown>): {
+  httpStatus: number;
+  message: string;
+} {
+  if (result.timedOut) {
+    return {
+      httpStatus: 504,
+      message: 'Stripe took too long to respond. Please try again in a moment.',
+    };
+  }
+  if (result.status === 401 || result.errorType === 'authentication_error') {
+    return {
+      httpStatus: 503,
+      message:
+        'STRIPE_SECRET_KEY was rejected by Stripe (invalid or revoked key). Update it in Settings > Secrets.',
+    };
+  }
+  if (result.status === 403) {
+    return {
+      httpStatus: 503,
+      message:
+        'STRIPE_SECRET_KEY does not have permission to create Checkout Sessions (check restricted key permissions).',
+    };
+  }
+  if (result.status === 429) {
+    return {
+      httpStatus: 429,
+      message: 'Stripe rate limit reached temporarily. Please wait a moment and try again.',
+    };
+  }
+  return {
+    httpStatus: 502,
+    message:
+      result.errorMessage ||
+      'Could not create a Stripe Checkout session. Please verify your Stripe keys in Settings > Secrets.',
+  };
 }
 
 async function startServer() {
@@ -490,7 +640,7 @@ async function startServer() {
         id: 'pro_fleet',
         name: 'TerraTrack Pro Fleet',
         monthlyAudCents: 44900,
-        description: 'Unlimited Crews & Machinery, NSW Asbestos & EPA WasteLocate Compliance Gate, Priority Support',
+        description: 'Unlimited Crews & Machinery, Asbestos & Waste Reference Tracking Log (Manual Records), Priority Support',
         stripeIdEnvVar: 'STRIPE_PRICE_PRO_FLEET',
         defaultPriceId: 'price_1UqUDk0PaYyxM5TMxFFgtVl4',
         defaultProductId: 'prod_VsEhtd19Fs1xPt',
@@ -500,52 +650,124 @@ async function startServer() {
 
   function getSafeStripePublishableKey(): string | null {
     const raw = (process.env.STRIPE_PUBLISHABLE_KEY || '').trim();
+    if (!raw || raw.length < 24 || /\s/.test(raw)) return null;
     // Guard against accidentally exposing a non-publishable key to clients
-    return raw.startsWith('pk_') ? raw : null;
+    return /^pk_(test|live)_[a-zA-Z0-9]+$/.test(raw) ? raw : null;
   }
 
   function getSafeStripeSecretKey(): string | null {
     return getSafeStripeSecretKeyGlobal();
   }
 
+  // Short-lived cache for server-side Stripe secret key verification (never stores secrets)
+  let stripeKeyVerifyCache: {
+    mode: 'live' | 'test';
+    checkedAt: number;
+    valid: boolean;
+    error: string | null;
+  } | null = null;
+
+  async function verifyStripeSecretKey(secretKey: string): Promise<{
+    valid: boolean;
+    mode: 'live' | 'test' | null;
+    error: string | null;
+  }> {
+    const mode = getStripeKeyMode(secretKey);
+    if (!mode) {
+      return { valid: false, mode: null, error: 'STRIPE_SECRET_KEY format is invalid.' };
+    }
+    const now = Date.now();
+    if (
+      stripeKeyVerifyCache &&
+      stripeKeyVerifyCache.mode === mode &&
+      now - stripeKeyVerifyCache.checkedAt < 60_000
+    ) {
+      return {
+        valid: stripeKeyVerifyCache.valid,
+        mode,
+        error: stripeKeyVerifyCache.error,
+      };
+    }
+    const check = await fetchStripeJson<{ id?: string }>(
+      'https://api.stripe.com/v1/balance',
+      { secretKey, timeoutMs: 6_000 }
+    );
+    // Restricted keys may lack balance read permission (403) while still working for Checkout
+    const valid = check.ok || check.status === 403;
+    const error = valid ? null : mapStripeFailureToHttp(check).message;
+    stripeKeyVerifyCache = { mode, checkedAt: now, valid, error };
+    return { valid, mode, error };
+  }
+
   async function resolveStripePriceId(
     secretKey: string,
     stripeId: string,
     stripeInterval: 'month' | 'year'
-  ): Promise<string | null> {
+  ): Promise<{ priceId: string | null; productId: string | null; authError: StripeFetchResult<unknown> | null }> {
     if (stripeId.startsWith('price_')) {
-      return stripeId;
-    }
-    if (!stripeId.startsWith('prod_')) {
-      return null;
-    }
-    try {
-      const url = new URL('https://api.stripe.com/v1/prices');
-      url.searchParams.set('product', stripeId);
-      url.searchParams.set('active', 'true');
-      url.searchParams.set('type', 'recurring');
-      url.searchParams.set('limit', '20');
-      const priceRes = await fetch(url.toString(), {
-        headers: { Authorization: `Bearer ${secretKey}` },
+      const check = await fetchStripeJson<{
+        id?: string;
+        active?: boolean;
+        currency?: string;
+        recurring?: { interval?: string };
+        product?: string | { id?: string };
+      }>(`https://api.stripe.com/v1/prices/${encodeURIComponent(stripeId)}`, {
+        secretKey,
+        timeoutMs: 6_000,
       });
-      if (!priceRes.ok) return null;
-      const priceData = (await priceRes.json()) as {
-        data?: Array<{
-          id?: string;
-          currency?: string;
-          recurring?: { interval?: string };
-        }>;
+      if (!check.ok) {
+        if (check.status === 401 || check.status === 403 || check.timedOut || check.status === 429) {
+          return { priceId: null, productId: null, authError: check };
+        }
+        return { priceId: null, productId: null, authError: null };
+      }
+      const p = check.data;
+      const productId =
+        typeof p?.product === 'string' && p.product.startsWith('prod_')
+          ? p.product
+          : p?.product && typeof p.product === 'object' && p.product.id?.startsWith('prod_')
+          ? p.product.id
+          : null;
+      const matchesInterval =
+        p?.active !== false &&
+        p?.currency?.toLowerCase() === 'aud' &&
+        p?.recurring?.interval === stripeInterval;
+      return {
+        priceId: matchesInterval && p?.id ? p.id : null,
+        productId,
+        authError: null,
       };
-      const match = (priceData.data ?? []).find(
-        (p) =>
-          p.id &&
-          p.currency?.toLowerCase() === 'aud' &&
-          p.recurring?.interval === stripeInterval
-      );
-      return match?.id ?? null;
-    } catch {
-      return null;
     }
+
+    if (!stripeId.startsWith('prod_')) {
+      return { priceId: null, productId: null, authError: null };
+    }
+
+    const url = new URL('https://api.stripe.com/v1/prices');
+    url.searchParams.set('product', stripeId);
+    url.searchParams.set('active', 'true');
+    url.searchParams.set('type', 'recurring');
+    url.searchParams.set('limit', '20');
+    const listRes = await fetchStripeJson<{
+      data?: Array<{
+        id?: string;
+        currency?: string;
+        recurring?: { interval?: string };
+      }>;
+    }>(url.toString(), { secretKey, timeoutMs: 6_000 });
+    if (!listRes.ok) {
+      if (listRes.status === 401 || listRes.status === 403 || listRes.timedOut || listRes.status === 429) {
+        return { priceId: null, productId: null, authError: listRes };
+      }
+      return { priceId: null, productId: null, authError: null };
+    }
+    const match = (listRes.data?.data ?? []).find(
+      (p) =>
+        p.id &&
+        p.currency?.toLowerCase() === 'aud' &&
+        p.recurring?.interval === stripeInterval
+    );
+    return { priceId: match?.id ?? null, productId: stripeId, authError: null };
   }
 
   function resolveSafeBaseUrl(req: Request): string {
@@ -553,70 +775,101 @@ async function startServer() {
     if (envUrl && /^https?:\/\//i.test(envUrl) && envUrl !== 'MY_APP_URL') {
       return envUrl.replace(/\/+$/, '');
     }
-    const protoHeader = req.get('x-forwarded-proto');
+    const protoHeader = req.get('x-forwarded-proto')?.split(',')[0]?.trim();
     const proto = protoHeader === 'https' ? 'https' : req.protocol === 'https' ? 'https' : 'http';
-    const host = (req.get('x-forwarded-host') || req.get('host') || 'localhost:3000').replace(
-      /[^a-zA-Z0-9.:\-]/g,
-      ''
-    );
-    return `${proto}://${host}`;
+    const host = (req.get('x-forwarded-host') || req.get('host') || 'localhost:3000')
+      .split(',')[0]
+      .trim()
+      .replace(/[^a-zA-Z0-9.:\-]/g, '');
+    return `${proto}://${host || 'localhost:3000'}`;
   }
 
-  app.get('/api/billing/config', (_req: Request, res: Response) => {
+  app.get('/api/maps/config', (_req: Request, res: Response) => {
+    const rawKey = (
+      process.env.GOOGLE_MAPS_PLATFORM_KEY ||
+      process.env.VITE_GOOGLE_MAPS_API_KEY ||
+      ''
+    ).trim();
+    const apiKey =
+      rawKey === 'MY_GOOGLE_MAPS_API_KEY' || rawKey === 'MY_GOOGLE_MAPS_PLATFORM_KEY'
+        ? ''
+        : rawKey;
+    res.json({ apiKey });
+  });
+
+  app.get('/api/billing/config', async (req: Request, res: Response) => {
     const publishableKey = getSafeStripePublishableKey();
-    const secretKeyConfigured = Boolean(getSafeStripeSecretKey());
+    const secretKey = getSafeStripeSecretKey();
     const webhookSecretConfigured = Boolean(getSafeStripeWebhookSecret());
+    const pubMode = getStripeKeyMode(publishableKey);
+    const secMode = getStripeKeyMode(secretKey);
+    const keyModeMismatch = Boolean(pubMode && secMode && pubMode !== secMode);
+
+    let keyVerified: boolean | null = null;
+    let verificationError: string | null = null;
+    if (req.query.verify === '1' && secretKey && !keyModeMismatch) {
+      const check = await verifyStripeSecretKey(secretKey);
+      keyVerified = check.valid;
+      verificationError = check.error;
+    }
+
     res.json({
       publishableKeyConfigured: Boolean(publishableKey),
       publishableKey,
-      secretKeyConfigured,
+      secretKeyConfigured: Boolean(secretKey),
       webhookSecretConfigured,
-      checkoutReady: Boolean(publishableKey && secretKeyConfigured),
+      mode: secMode ?? pubMode,
+      keyModeMismatch,
+      keyVerified,
+      verificationError,
+      checkoutReady:
+        Boolean(publishableKey && secretKey) &&
+        !keyModeMismatch &&
+        keyVerified !== false,
     });
   });
 
   app.post('/api/billing/verify-session', async (req: Request, res: Response) => {
     const sessionId =
       req.body && typeof req.body.sessionId === 'string' ? req.body.sessionId.trim() : '';
-    if (!/^cs_[a-zA-Z0-9_]{8,128}$/.test(sessionId)) {
+    if (!/^cs_(test_|live_)?[a-zA-Z0-9_]{8,128}$/.test(sessionId)) {
       res.status(400).json({ error: 'Invalid Stripe Checkout session ID.' });
       return;
     }
     const secretKey = getSafeStripeSecretKey();
     if (!secretKey) {
       res.status(503).json({
-        error: 'STRIPE_SECRET_KEY is not configured in Settings > Secrets.',
+        error: 'STRIPE_SECRET_KEY is missing or malformed in Settings > Secrets.',
       });
       return;
     }
-    try {
-      const verifyRes = await fetch(
-        `https://api.stripe.com/v1/checkout/sessions/${encodeURIComponent(sessionId)}`,
-        { headers: { Authorization: `Bearer ${secretKey}` } }
-      );
-      const data = (await verifyRes.json()) as {
-        id?: string;
-        status?: string;
-        payment_status?: string;
-        metadata?: { orgId?: string; planId?: string; interval?: string };
-        error?: { message?: string };
-      };
-      if (!verifyRes.ok) {
-        res.status(502).json({
-          error: data.error?.message || 'Unable to verify Stripe Checkout session.',
-        });
-        return;
-      }
-      res.json({
-        verified: data.status === 'complete' && data.payment_status === 'paid',
-        status: data.status ?? null,
-        paymentStatus: data.payment_status ?? null,
-        planId: data.metadata?.planId ?? null,
-        interval: data.metadata?.interval ?? null,
+    const verifyRes = await fetchStripeJson<{
+      id?: string;
+      status?: string;
+      payment_status?: string;
+      metadata?: { orgId?: string; planId?: string; interval?: string };
+    }>(
+      `https://api.stripe.com/v1/checkout/sessions/${encodeURIComponent(sessionId)}`,
+      { secretKey, timeoutMs: STRIPE_TIMEOUT_MS }
+    );
+    if (!verifyRes.ok || !verifyRes.data) {
+      const mapped = mapStripeFailureToHttp(verifyRes);
+      console.error('Stripe verify-session failed:', {
+        status: verifyRes.status,
+        code: verifyRes.errorCode,
+        timedOut: verifyRes.timedOut,
       });
-    } catch {
-      res.status(500).json({ error: 'Unable to reach Stripe to verify session.' });
+      res.status(mapped.httpStatus).json({ error: mapped.message });
+      return;
     }
+    const data = verifyRes.data;
+    res.json({
+      verified: data.status === 'complete' && data.payment_status === 'paid',
+      status: data.status ?? null,
+      paymentStatus: data.payment_status ?? null,
+      planId: data.metadata?.planId ?? null,
+      interval: data.metadata?.interval ?? null,
+    });
   });
 
   app.post('/api/billing/create-checkout-session', async (req: Request, res: Response) => {
@@ -679,9 +932,12 @@ async function startServer() {
 
     const publishableKey = getSafeStripePublishableKey();
     const secretKey = getSafeStripeSecretKey();
+    const rawSecretPresent = Boolean((process.env.STRIPE_SECRET_KEY || '').trim());
     if (!secretKey) {
       res.status(503).json({
-        error: publishableKey
+        error: rawSecretPresent
+          ? 'STRIPE_SECRET_KEY is malformed (must start with sk_live_/sk_test_ or rk_live_/rk_test_ with no spaces). Update it in Settings > Secrets.'
+          : publishableKey
           ? 'STRIPE_PUBLISHABLE_KEY is detected, and server-side STRIPE_SECRET_KEY is required in Settings > Secrets to launch live Stripe Checkout sessions.'
           : 'Stripe keys are not yet configured. Add STRIPE_PUBLISHABLE_KEY and STRIPE_SECRET_KEY in Settings > Secrets to enable live checkout.',
         publishableKeyConfigured: Boolean(publishableKey),
@@ -691,21 +947,70 @@ async function startServer() {
       return;
     }
 
+    const pubMode = getStripeKeyMode(publishableKey);
+    const secMode = getStripeKeyMode(secretKey);
+    if (pubMode && secMode && pubMode !== secMode) {
+      res.status(503).json({
+        error:
+          'Stripe key mode mismatch: STRIPE_PUBLISHABLE_KEY and STRIPE_SECRET_KEY must both be live keys or both be test keys.',
+        summary,
+      });
+      return;
+    }
+
     try {
       const baseUrl = resolveSafeBaseUrl(req);
       const stripeInterval = interval === 'annual' ? 'year' : 'month';
       const envStripeId = (process.env[plan.stripeIdEnvVar] || '').trim();
-      const configuredStripeId =
-        stripeInterval === 'month'
-          ? envStripeId || plan.defaultPriceId
-          : envStripeId.startsWith('prod_')
-          ? envStripeId
-          : plan.defaultProductId;
-      const resolvedPriceId = await resolveStripePriceId(
-        secretKey,
-        configuredStripeId,
-        stripeInterval
-      );
+
+      let resolvedPriceId: string | null = null;
+      let resolvedProductId: string | null = null;
+
+      if (stripeInterval === 'month') {
+        const candidate = envStripeId || plan.defaultPriceId;
+        const lookup = await resolveStripePriceId(secretKey, candidate, 'month');
+        if (lookup.authError) {
+          const mapped = mapStripeFailureToHttp(lookup.authError);
+          console.error('Stripe price lookup aborted:', {
+            planId: plan.id,
+            status: lookup.authError.status,
+            code: lookup.authError.errorCode,
+            timedOut: lookup.authError.timedOut,
+          });
+          res.status(mapped.httpStatus).json({ error: mapped.message, summary });
+          return;
+        }
+        resolvedPriceId = lookup.priceId;
+        resolvedProductId = lookup.productId;
+      } else {
+        // Annual (20% off): verify/resolve the product from the active Stripe account's env ID
+        // (supports both prod_... and monthly price_... IDs without hitting stale test-mode products).
+        const productCandidate = envStripeId || plan.defaultProductId;
+        const firstLookup = await resolveStripePriceId(secretKey, productCandidate, 'year');
+        if (firstLookup.authError) {
+          const mapped = mapStripeFailureToHttp(firstLookup.authError);
+          console.error('Stripe annual lookup aborted:', {
+            planId: plan.id,
+            status: firstLookup.authError.status,
+            code: firstLookup.authError.errorCode,
+            timedOut: firstLookup.authError.timedOut,
+          });
+          res.status(mapped.httpStatus).json({ error: mapped.message, summary });
+          return;
+        }
+        resolvedPriceId = firstLookup.priceId;
+        resolvedProductId = firstLookup.productId;
+
+        if (!resolvedPriceId && resolvedProductId && productCandidate.startsWith('price_')) {
+          const annualLookup = await resolveStripePriceId(secretKey, resolvedProductId, 'year');
+          if (annualLookup.authError) {
+            const mapped = mapStripeFailureToHttp(annualLookup.authError);
+            res.status(mapped.httpStatus).json({ error: mapped.message, summary });
+            return;
+          }
+          resolvedPriceId = annualLookup.priceId;
+        }
+      }
 
       const form = new URLSearchParams();
       form.set('mode', 'subscription');
@@ -734,15 +1039,13 @@ async function startServer() {
       }
 
       if (resolvedPriceId) {
-        // Use the configured/resolved Stripe Price ID directly
         form.set('line_items[0][price]', resolvedPriceId);
       } else {
-        // Attach flat AUD recurring pricing to the configured Stripe Product ID
         form.set('line_items[0][price_data][currency]', 'aud');
         form.set('line_items[0][price_data][unit_amount]', String(totalCents));
         form.set('line_items[0][price_data][recurring][interval]', stripeInterval);
-        if (plan.defaultProductId.startsWith('prod_')) {
-          form.set('line_items[0][price_data][product]', plan.defaultProductId);
+        if (resolvedProductId) {
+          form.set('line_items[0][price_data][product]', resolvedProductId);
         } else {
           form.set(
             'line_items[0][price_data][product_data][name]',
@@ -756,34 +1059,31 @@ async function startServer() {
       }
       form.set('line_items[0][quantity]', '1');
 
-      const stripeRes = await fetch('https://api.stripe.com/v1/checkout/sessions', {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${secretKey}`,
-          'Content-Type': 'application/x-www-form-urlencoded',
-        },
-        body: form.toString(),
-      });
+      const sessionRes = await fetchStripeJson<{ id?: string; url?: string }>(
+        'https://api.stripe.com/v1/checkout/sessions',
+        {
+          method: 'POST',
+          secretKey,
+          body: form.toString(),
+          timeoutMs: STRIPE_TIMEOUT_MS,
+        }
+      );
 
-      const stripeJson = (await stripeRes.json()) as {
-        id?: string;
-        url?: string;
-        error?: { message?: string };
-      };
-
-      if (!stripeRes.ok || !stripeJson.url) {
-        console.error('Stripe checkout session error:', stripeJson.error?.message || stripeRes.status);
-        res.status(502).json({
-          error:
-            stripeJson.error?.message ||
-            'Could not create a Stripe Checkout session. Please verify your Stripe keys in Settings > Secrets.',
-          summary,
+      if (!sessionRes.ok || !sessionRes.data?.url) {
+        const mapped = mapStripeFailureToHttp(sessionRes);
+        console.error('Stripe checkout session error:', {
+          planId: plan.id,
+          interval,
+          status: sessionRes.status,
+          code: sessionRes.errorCode,
+          timedOut: sessionRes.timedOut,
+          message: sessionRes.errorMessage,
         });
+        res.status(mapped.httpStatus).json({ error: mapped.message, summary });
         return;
       }
 
-      // Only allow redirects/links to official Stripe Checkout origin
-      if (!stripeJson.url.startsWith('https://checkout.stripe.com/')) {
+      if (!sessionRes.data.url.startsWith('https://checkout.stripe.com/')) {
         res.status(502).json({
           error: 'Stripe returned an unexpected checkout URL.',
           summary,
@@ -793,12 +1093,15 @@ async function startServer() {
 
       res.json({
         success: true,
-        sessionId: stripeJson.id || null,
-        checkoutUrl: stripeJson.url,
+        sessionId: sessionRes.data.id || null,
+        checkoutUrl: sessionRes.data.url,
         summary,
       });
     } catch (err) {
-      console.error('Stripe checkout request failed:', err instanceof Error ? err.message : String(err));
+      console.error(
+        'Stripe checkout unexpected failure:',
+        err instanceof Error ? err.message : String(err)
+      );
       res.status(500).json({
         error: 'Unable to reach Stripe Checkout right now. Please try again shortly.',
         summary,

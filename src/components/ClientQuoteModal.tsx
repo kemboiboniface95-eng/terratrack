@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { CheckCircle2, Copy, Link2, Printer, X } from 'lucide-react';
 import type { SavedQuote } from '../types';
 import { formatAUD, getCategoryLabel } from '../utils/schedule';
+import { useGoogleMapsApiKey } from '../hooks/useGoogleMapsApiKey';
 
 interface ClientQuoteModalProps {
   open: boolean;
@@ -10,8 +11,6 @@ interface ClientQuoteModalProps {
   onClose: () => void;
   onApproveQuote: (quote: SavedQuote) => void;
 }
-
-const GOOGLE_MAPS_API_KEY = import.meta.env.VITE_GOOGLE_MAPS_API_KEY as string | undefined;
 
 const FALLBACK_AERIAL_BY_TRADE: Record<SavedQuote['category'], string> = {
   tree: '/src/assets/images/aerial_tree_lot_1798154643790.jpg',
@@ -73,8 +72,10 @@ export function ClientQuoteModal({
     return () => window.removeEventListener('keydown', onKey);
   }, [open, onClose]);
 
+  const { apiKey: mapsApiKey } = useGoogleMapsApiKey();
+
   const staticMapUrl = useMemo(() => {
-    if (!quote || !GOOGLE_MAPS_API_KEY) return null;
+    if (!quote || !mapsApiKey) return null;
     const firstPoly = quote.polygons?.[0];
     if (!firstPoly || firstPoly.path.length < 3) return null;
 
@@ -96,10 +97,10 @@ export function ClientQuoteModal({
       scale: '2',
       maptype: 'satellite',
       path: `color:${color}ff|weight:3|fillcolor:${fill}|${pathStr}`,
-      key: GOOGLE_MAPS_API_KEY,
+      key: mapsApiKey,
     });
     return `https://maps.googleapis.com/maps/api/staticmap?${params.toString()}`;
-  }, [quote]);
+  }, [quote, mapsApiKey]);
 
   if (!open || !quote) return null;
 

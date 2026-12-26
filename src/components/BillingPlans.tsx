@@ -37,6 +37,10 @@ interface BillingConfigResponse {
   publishableKey: string | null;
   secretKeyConfigured: boolean;
   webhookSecretConfigured?: boolean;
+  mode?: 'live' | 'test' | null;
+  keyModeMismatch?: boolean;
+  keyVerified?: boolean | null;
+  verificationError?: string | null;
   checkoutReady: boolean;
 }
 
@@ -116,7 +120,7 @@ export function BillingPlans({
 
   useEffect(() => {
     let active = true;
-    fetch('/api/billing/config')
+    fetch('/api/billing/config?verify=1')
       .then((res) => (res.ok ? (res.json() as Promise<BillingConfigResponse>) : null))
       .then((data) => {
         if (active && data) setConfig(data);
@@ -154,10 +158,14 @@ export function BillingPlans({
       annualSavingsAud: interval === 'annual' ? localPricing.annualSavings : 0,
     };
 
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), 15_000);
+
     try {
       const res = await fetch('/api/billing/create-checkout-session', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        signal: controller.signal,
         body: JSON.stringify({
           planId: plan.id,
           interval,
@@ -167,13 +175,23 @@ export function BillingPlans({
           customerEmail: orgProfile.isDemo ? '' : orgProfile.email,
         }),
       });
-      const data = (await res.json()) as {
+      const rawText = await res.text();
+      let data: {
         success?: boolean;
         checkoutUrl?: string;
         sessionId?: string | null;
         error?: string;
         summary?: CheckoutSummary;
-      };
+      } = {};
+      if (rawText) {
+        try {
+          data = JSON.parse(rawText) as typeof data;
+        } catch {
+          data = {
+            error: `Billing server returned HTTP ${res.status} (unexpected non-JSON response). Please check that the server is running and try again.`,
+          };
+        }
+      }
 
       const summary = data.summary ?? fallbackSummary;
 
@@ -195,19 +213,24 @@ export function BillingPlans({
           sessionId: null,
           errorMessage:
             data.error ||
-            'Configure STRIPE_PUBLISHABLE_KEY and STRIPE_SECRET_KEY in Settings > Secrets to launch live Stripe Checkout.',
+            `Could not start Stripe Checkout (HTTP ${res.status}). Verify STRIPE_PUBLISHABLE_KEY and STRIPE_SECRET_KEY in Settings > Secrets.`,
         });
       }
-    } catch {
+    } catch (err) {
+      const isTimeout =
+        err instanceof Error && (err.name === 'AbortError' || err.name === 'TimeoutError');
       setModalState({
         plan,
         interval,
         summary: fallbackSummary,
         checkoutUrl: null,
         sessionId: null,
-        errorMessage: 'Unable to reach the billing server. Please try again shortly.',
+        errorMessage: isTimeout
+          ? 'The payment server timed out after 15 seconds. Please try again or use PayID below.'
+          : 'Unable to reach the billing server. Please try again shortly.',
       });
     } finally {
+      window.clearTimeout(timer);
       setLoadingPlan(null);
     }
   };
@@ -627,16 +650,24 @@ export function BillingPlans({
           </div>
         </div>
         <div className="text-[11px] text-slate-400 sm:text-right shrink-0">
-          {config?.checkoutReady ? (
+          {config?.keyModeMismatch ? (
+            <span className="text-red-300 font-medium">
+              Stripe key mismatch: use matching live or test keys
+            </span>
+          ) : config?.keyVerified === false ? (
+            <span className="text-red-300 font-medium">
+              {config.verificationError || 'STRIPE_SECRET_KEY verification failed'}
+            </span>
+          ) : config?.checkoutReady ? (
             <span className="inline-flex items-center gap-1.5 text-green-400 font-medium">
               <CheckCircle2 className="w-3.5 h-3.5" />
               {config.webhookSecretConfigured
-                ? 'Stripe Checkout & Webhook connected'
+                ? `Stripe ${config.mode === 'live' ? 'Live' : 'Test'} Checkout & Webhook connected`
                 : 'Stripe Checkout connected (add STRIPE_WEBHOOK_SECRET)'}
             </span>
           ) : config?.publishableKeyConfigured ? (
             <span className="text-amber-300 font-medium">
-              Add STRIPE_SECRET_KEY in Settings &gt; Secrets to go live
+              Add a valid STRIPE_SECRET_KEY in Settings &gt; Secrets to go live
             </span>
           ) : (
             <span className="text-slate-400">
