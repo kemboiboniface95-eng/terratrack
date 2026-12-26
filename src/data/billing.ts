@@ -17,6 +17,7 @@ export interface BillingPlanDef {
   shortCode: string;
   tagline: string;
   monthlyPriceAud: number;
+  stripePaymentLink: string;
   popular?: boolean;
   features: string[];
 }
@@ -28,6 +29,7 @@ export const BILLING_PLANS: BillingPlanDef[] = [
     shortCode: 'STR',
     tagline: 'For owner-operators & single field crews getting off spreadsheets.',
     monthlyPriceAud: 149,
+    stripePaymentLink: 'https://buy.stripe.com/fZueV65kBdBtdkW6Xi00000',
     features: [
       '1 Crew',
       'Unlimited Aerial Quotes',
@@ -40,6 +42,7 @@ export const BILLING_PLANS: BillingPlanDef[] = [
     shortCode: 'GRW',
     tagline: 'For growing contractors coordinating multiple crews and heavy plant.',
     monthlyPriceAud: 279,
+    stripePaymentLink: 'https://buy.stripe.com/4gMfZa8wN40TbcOdlG00001',
     popular: true,
     features: [
       'Up to 5 Crews',
@@ -53,6 +56,7 @@ export const BILLING_PLANS: BillingPlanDef[] = [
     shortCode: 'PRO',
     tagline: 'For civil, demo & multi-trade fleets needing full compliance gates.',
     monthlyPriceAud: 449,
+    stripePaymentLink: 'https://buy.stripe.com/bJe28k4gxdBt80C0yU00002',
     features: [
       'Unlimited Crews & Machinery',
       'Asbestos & Waste Reference Tracking Log (Manual Records)',

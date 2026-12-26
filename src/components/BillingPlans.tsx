@@ -6,7 +6,6 @@ import {
   Clock,
   Copy,
   CreditCard,
-  ExternalLink,
   Landmark,
   Loader2,
   ShieldCheck,
@@ -31,37 +30,6 @@ import {
   type BillingPlanDef,
 } from '../data/billing';
 import { formatAUD } from '../utils/schedule';
-
-interface BillingConfigResponse {
-  publishableKeyConfigured: boolean;
-  publishableKey: string | null;
-  secretKeyConfigured: boolean;
-  webhookSecretConfigured?: boolean;
-  mode?: 'live' | 'test' | null;
-  keyModeMismatch?: boolean;
-  keyVerified?: boolean | null;
-  verificationError?: string | null;
-  checkoutReady: boolean;
-}
-
-interface CheckoutSummary {
-  planId: PlanId;
-  planName: string;
-  interval: BillingInterval;
-  currency: 'AUD';
-  subtotalAud: number;
-  totalAud: number;
-  annualSavingsAud: number;
-}
-
-interface CheckoutModalState {
-  plan: BillingPlanDef;
-  interval: BillingInterval;
-  summary: CheckoutSummary;
-  checkoutUrl: string | null;
-  sessionId: string | null;
-  errorMessage: string | null;
-}
 
 interface PayIdModalState {
   plan: BillingPlanDef;
@@ -104,9 +72,6 @@ export function BillingPlans({
   onToast,
 }: BillingPlansProps) {
   const [interval, setInterval] = useState<BillingInterval>('monthly');
-  const [config, setConfig] = useState<BillingConfigResponse | null>(null);
-  const [loadingPlan, setLoadingPlan] = useState<PlanId | null>(null);
-  const [modalState, setModalState] = useState<CheckoutModalState | null>(null);
   const [payIdModal, setPayIdModal] = useState<PayIdModalState | null>(null);
   const [submittingPayId, setSubmittingPayId] = useState(false);
 
@@ -119,120 +84,18 @@ export function BillingPlans({
   const pendingPlan = getPlanById(orgProfile.pendingPlanId);
 
   useEffect(() => {
-    let active = true;
-    fetch('/api/billing/config?verify=1')
-      .then((res) => (res.ok ? (res.json() as Promise<BillingConfigResponse>) : null))
-      .then((data) => {
-        if (active && data) setConfig(data);
-      })
-      .catch(() => {
-        // Keep config null if endpoint unreachable
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
-
-  useEffect(() => {
-    if (!modalState && !payIdModal) return;
+    if (!payIdModal) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        setModalState(null);
-        if (!submittingPayId) setPayIdModal(null);
+      if (e.key === 'Escape' && !submittingPayId) {
+        setPayIdModal(null);
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [modalState, payIdModal, submittingPayId]);
+  }, [payIdModal, submittingPayId]);
 
-  const handleCheckoutClick = async (plan: BillingPlanDef) => {
-    setLoadingPlan(plan.id);
-    const localPricing = getPlanPricing(plan.monthlyPriceAud, interval);
-    const fallbackSummary: CheckoutSummary = {
-      planId: plan.id,
-      planName: `TerraTrack ${plan.name}`,
-      interval,
-      currency: 'AUD',
-      subtotalAud: localPricing.billedTotal,
-      totalAud: localPricing.billedTotal,
-      annualSavingsAud: interval === 'annual' ? localPricing.annualSavings : 0,
-    };
-
-    const controller = new AbortController();
-    const timer = window.setTimeout(() => controller.abort(), 15_000);
-
-    try {
-      const res = await fetch('/api/billing/create-checkout-session', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-        signal: controller.signal,
-        body: JSON.stringify({
-          planId: plan.id,
-          interval,
-          orgId: orgProfile.orgId,
-          workspaceId: orgProfile.orgId,
-          uid: orgProfile.ownerUid,
-          customerEmail: orgProfile.isDemo ? '' : orgProfile.email,
-        }),
-      });
-      const rawText = await res.text();
-      let data: {
-        success?: boolean;
-        checkoutUrl?: string;
-        sessionId?: string | null;
-        error?: string;
-        summary?: CheckoutSummary;
-      } = {};
-      if (rawText) {
-        try {
-          data = JSON.parse(rawText) as typeof data;
-        } catch {
-          data = {
-            error: `Billing server returned HTTP ${res.status} (unexpected non-JSON response). Please check that the server is running and try again.`,
-          };
-        }
-      }
-
-      const summary = data.summary ?? fallbackSummary;
-
-      if (res.ok && data.checkoutUrl && data.checkoutUrl.startsWith('https://checkout.stripe.com/')) {
-        setModalState({
-          plan,
-          interval,
-          summary,
-          checkoutUrl: data.checkoutUrl,
-          sessionId: data.sessionId ?? null,
-          errorMessage: null,
-        });
-      } else {
-        setModalState({
-          plan,
-          interval,
-          summary,
-          checkoutUrl: null,
-          sessionId: null,
-          errorMessage:
-            data.error ||
-            `Could not start Stripe Checkout (HTTP ${res.status}). Verify STRIPE_PUBLISHABLE_KEY and STRIPE_SECRET_KEY in Settings > Secrets.`,
-        });
-      }
-    } catch (err) {
-      const isTimeout =
-        err instanceof Error && (err.name === 'AbortError' || err.name === 'TimeoutError');
-      setModalState({
-        plan,
-        interval,
-        summary: fallbackSummary,
-        checkoutUrl: null,
-        sessionId: null,
-        errorMessage: isTimeout
-          ? 'The payment server timed out after 15 seconds. Please try again or use PayID below.'
-          : 'Unable to reach the billing server. Please try again shortly.',
-      });
-    } finally {
-      window.clearTimeout(timer);
-      setLoadingPlan(null);
-    }
+  const handleCheckoutClick = (plan: BillingPlanDef) => {
+    window.location.href = plan.stripePaymentLink;
   };
 
   const handleOpenPayId = (plan: BillingPlanDef) => {
@@ -432,7 +295,6 @@ export function BillingPlans({
       <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4 sm:gap-5 xl:gap-6 items-stretch min-w-0">
         {BILLING_PLANS.map((plan) => {
           const pricing = getPlanPricing(plan.monthlyPriceAud, interval);
-          const isLoading = loadingPlan === plan.id;
           const isActiveTier =
             orgProfile.planStatus === 'active' && orgProfile.activePlanId === plan.id;
           const isPendingTier =
@@ -525,25 +387,15 @@ export function BillingPlans({
               <div className="space-y-2.5 pt-2">
                 <button
                   type="button"
-                  onClick={() => void handleCheckoutClick(plan)}
-                  disabled={loadingPlan !== null}
-                  className={`w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold transition-colors disabled:opacity-60 ${
+                  onClick={() => handleCheckoutClick(plan)}
+                  className={`w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold transition-colors ${
                     plan.popular
                       ? 'bg-amber-500 hover:bg-amber-400 text-slate-950'
                       : 'bg-green-600 hover:bg-green-500 text-white'
                   }`}
                 >
-                  {isLoading ? (
-                    <>
-                      <Loader2 className="w-4 h-4 animate-spin" />
-                      Preparing Stripe Checkout...
-                    </>
-                  ) : (
-                    <>
-                      <CreditCard className="w-4 h-4" />
-                      Select {plan.name} with Stripe
-                    </>
-                  )}
+                  <CreditCard className="w-4 h-4" />
+                  Select {plan.name} with Stripe
                 </button>
 
                 <button
@@ -556,7 +408,9 @@ export function BillingPlans({
                 </button>
 
                 <p className="text-[11px] text-slate-500 text-center">
-                  Cancel anytime · Australian bank transfer or card
+                  {interval === 'annual'
+                    ? `Stripe checkout bills $${plan.monthlyPriceAud} AUD/mo · PayID supports annual 20% off`
+                    : 'Cancel anytime · Australian bank transfer or card'}
                 </p>
               </div>
             </div>
@@ -650,30 +504,10 @@ export function BillingPlans({
           </div>
         </div>
         <div className="text-[11px] text-slate-400 sm:text-right shrink-0">
-          {config?.keyModeMismatch ? (
-            <span className="text-red-300 font-medium">
-              Stripe key mismatch: use matching live or test keys
-            </span>
-          ) : config?.keyVerified === false ? (
-            <span className="text-red-300 font-medium">
-              {config.verificationError || 'STRIPE_SECRET_KEY verification failed'}
-            </span>
-          ) : config?.checkoutReady ? (
-            <span className="inline-flex items-center gap-1.5 text-green-400 font-medium">
-              <CheckCircle2 className="w-3.5 h-3.5" />
-              {config.webhookSecretConfigured
-                ? `Stripe ${config.mode === 'live' ? 'Live' : 'Test'} Checkout & Webhook connected`
-                : 'Stripe Checkout connected (add STRIPE_WEBHOOK_SECRET)'}
-            </span>
-          ) : config?.publishableKeyConfigured ? (
-            <span className="text-amber-300 font-medium">
-              Add a valid STRIPE_SECRET_KEY in Settings &gt; Secrets to go live
-            </span>
-          ) : (
-            <span className="text-slate-400">
-              PayID ready · Set Stripe keys in Settings &gt; Secrets for card checkout
-            </span>
-          )}
+          <span className="inline-flex items-center gap-1.5 text-green-400 font-medium">
+            <CheckCircle2 className="w-3.5 h-3.5" />
+            Stripe Payment Links &amp; PayID ready
+          </span>
         </div>
       </section>
 
@@ -820,126 +654,6 @@ export function BillingPlans({
         </div>
       )}
 
-      {/* Stripe Checkout Summary / Launch Modal */}
-      {modalState && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="checkout-modal-title"
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-[2px]"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setModalState(null);
-          }}
-        >
-          <div className="w-full max-w-md rounded-2xl bg-[#0f1722] border border-[#2d3f56] shadow-2xl overflow-hidden">
-            <div className="px-5 py-4 border-b border-[#233043] flex items-center justify-between gap-3">
-              <div className="flex items-center gap-2">
-                <CreditCard className="w-4 h-4 text-amber-400" />
-                <h3
-                  id="checkout-modal-title"
-                  className="text-sm font-bold text-slate-100"
-                >
-                  Stripe Checkout Summary
-                </h3>
-              </div>
-              <button
-                type="button"
-                onClick={() => setModalState(null)}
-                aria-label="Close checkout dialog"
-                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-100 hover:bg-[#182334]"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <div className="p-5 space-y-4">
-              <div className="rounded-xl bg-[#131c29] border border-[#233043] p-4 space-y-2.5 text-sm">
-                <div className="flex items-center justify-between">
-                  <span className="font-semibold text-slate-100">
-                    {modalState.summary.planName}
-                  </span>
-                  <span className="text-xs font-medium text-amber-300 capitalize">
-                    {modalState.summary.interval} Billing
-                  </span>
-                </div>
-                <div className="h-px bg-[#233043]" />
-                <div className="flex justify-between text-xs text-slate-300">
-                  <span>Plan total</span>
-                  <span className="font-mono tabular-nums">
-                    {formatAUD(modalState.summary.subtotalAud)}
-                  </span>
-                </div>
-                {modalState.summary.annualSavingsAud > 0 && (
-                  <div className="flex justify-between text-xs text-green-400">
-                    <span>Annual savings included (20%)</span>
-                    <span className="font-mono tabular-nums">
-                      -{formatAUD(modalState.summary.annualSavingsAud)}
-                    </span>
-                  </div>
-                )}
-                <div className="flex justify-between items-baseline pt-2 border-t border-[#2d3f56]">
-                  <span className="text-sm font-bold text-slate-100">
-                    Total Due (AUD)
-                  </span>
-                  <span className="text-lg font-bold font-mono tabular-nums text-green-400">
-                    {formatAUD(modalState.summary.totalAud)}
-                  </span>
-                </div>
-                <p className="text-[11px] text-slate-400 pt-1">{PRICING_SUBTITLE}</p>
-              </div>
-
-              {modalState.checkoutUrl ? (
-                <div className="space-y-2.5">
-                  <a
-                    href={modalState.checkoutUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="w-full flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold text-sm transition-colors"
-                  >
-                    Proceed to Stripe Checkout
-                    <ExternalLink className="w-4 h-4" />
-                  </a>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      void handleCopyText(modalState.checkoutUrl!, 'Stripe Checkout link')
-                    }
-                    className="w-full flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-[#131c29] hover:bg-[#1a2738] border border-[#2d3f56] text-xs font-medium text-slate-200 transition-colors"
-                  >
-                    <Copy className="w-3.5 h-3.5" />
-                    Copy Checkout Link
-                  </button>
-                </div>
-              ) : (
-                <div className="space-y-3">
-                  <div className="rounded-xl bg-amber-500/10 border border-amber-500/35 px-4 py-3 text-xs text-amber-200 leading-relaxed">
-                    {modalState.errorMessage}
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const plan = modalState.plan;
-                      setModalState(null);
-                      handleOpenPayId(plan);
-                    }}
-                    className="w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[#0c2618] hover:bg-[#123823] border border-green-700/80 text-green-300 text-xs font-semibold transition-colors"
-                  >
-                    <Landmark className="w-4 h-4" />
-                    Pay Instantly via PayID (0% Fee) Instead
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setModalState(null)}
-                    className="w-full px-4 py-2.5 rounded-xl bg-[#182334] hover:bg-[#213046] border border-[#2d3f56] text-sm font-semibold text-slate-100 transition-colors"
-                  >
-                    Close Preview
-                  </button>
-                </div>
-              )}
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 }

@@ -25,10 +25,14 @@ jobs:
       - name: Install dependencies
         run: npm install --legacy-peer-deps
 
+      # Note: GitHub Pages hosts static files only — server.ts (/api/maps/config,
+      # /api/billing/* Stripe Checkout, and AI receipt scanning) will NOT run here.
+      # For full-stack deployment, publish via AI Studio or a Node.js host.
       - name: Build
         run: npm run build
         env:
           VITE_GOOGLE_MAPS_API_KEY: ${{ secrets.VITE_GOOGLE_MAPS_API_KEY }}
+          GOOGLE_MAPS_PLATFORM_KEY: ${{ secrets.VITE_GOOGLE_MAPS_API_KEY }}
 
       - name: Setup Pages
         uses: actions/configure-pages@v5

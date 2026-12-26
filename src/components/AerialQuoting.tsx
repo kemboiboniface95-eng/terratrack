@@ -873,7 +873,11 @@ export function AerialQuoting({
   onDeleteQuote,
   onConvertToJob,
 }: AerialQuotingProps) {
-  const { apiKey: mapsApiKey, loading: mapsKeyLoading } = useGoogleMapsApiKey();
+  const {
+    apiKey: mapsApiKey,
+    loading: mapsKeyLoading,
+    errorReason: mapsKeyError,
+  } = useGoogleMapsApiKey();
   const [previewQuote, setPreviewQuote] = useState<SavedQuote | null>(null);
   const [trade, setTrade] = useState<JobCategory>('tree');
   const [drawMode, setDrawMode] = useState<MapDrawMode>('polygon');
@@ -1090,11 +1094,22 @@ export function AerialQuoting({
               <h2 className="text-base font-bold text-slate-100">
                 Google Maps API Key Required
               </h2>
-              <p className="text-xs text-slate-300 max-w-md leading-relaxed">
-                Configure <span className="font-mono text-amber-300">GOOGLE_MAPS_PLATFORM_KEY</span>{' '}
-                (or <span className="font-mono text-amber-300">VITE_GOOGLE_MAPS_API_KEY</span>)
-                in your AI Studio Google Maps settings or Secrets panel to load live satellite imagery and polygon measurement.
-              </p>
+              {mapsKeyError === 'backend_unavailable' ? (
+                <p className="text-xs text-slate-300 max-w-md leading-relaxed">
+                  No Google Maps key was baked into this build and{' '}
+                  <span className="font-mono text-amber-300">/api/maps/config</span> is unreachable
+                  on this host. Add{' '}
+                  <span className="font-mono text-amber-300">GOOGLE_MAPS_PLATFORM_KEY</span> (or{' '}
+                  <span className="font-mono text-amber-300">VITE_GOOGLE_MAPS_API_KEY</span>) to
+                  your deployment build secrets, or deploy the full app with its Express server.
+                </p>
+              ) : (
+                <p className="text-xs text-slate-300 max-w-md leading-relaxed">
+                  Configure <span className="font-mono text-amber-300">GOOGLE_MAPS_PLATFORM_KEY</span>{' '}
+                  (or <span className="font-mono text-amber-300">VITE_GOOGLE_MAPS_API_KEY</span>)
+                  in your AI Studio Google Maps settings or Secrets panel to load live satellite imagery and polygon measurement.
+                </p>
+              )}
             </div>
           )}
 
