@@ -26,6 +26,10 @@ import {
 } from 'lucide-react';
 import { ClientQuoteModal } from './ClientQuoteModal';
 import { useGoogleMapsApiKey } from '../hooks/useGoogleMapsApiKey';
+import {
+  initNswSpatialLayer,
+  showNswPropertyBoundary,
+} from '../modules/nswSpatialLayer';
 import type {
   DrawnPolygonSummary,
   JobCategory,
@@ -170,6 +174,12 @@ function SatelliteMapCanvas({
       });
     }
   }, [drawMode, map]);
+
+  useEffect(() => {
+    if (map) {
+      initNswSpatialLayer(map);
+    }
+  }, [map]);
 
   useEffect(() => {
     tradeRef.current = trade;
@@ -572,6 +582,10 @@ function SatelliteMapCanvas({
         }
       }
 
+      if (map && loc) {
+        void showNswPropertyBoundary(map, loc.lat(), loc.lng());
+      }
+
       onSelectAddress(
         place.formattedAddress ?? item.primaryText,
         place.displayName ?? item.primaryText
@@ -645,6 +659,9 @@ function SatelliteMapCanvas({
             marker.append(pin);
             sitePinRef.current = marker;
           }
+        }
+        if (place.location) {
+          void showNswPropertyBoundary(map, place.location.lat(), place.location.lng());
         }
         if (place.formattedAddress) {
           setSearchInput(place.formattedAddress);
