@@ -1287,7 +1287,7 @@ export function AuthScreen({
                     <div className="space-y-2">
                       {plan.id === 'starter' ? (
                         <a
-                          href="https://buy.stripe.com/eVqcMY7sJcxp80C1CY00003"
+                          href="https://buy.stripe.com/00wdR26oFeFxgx8ftO00004"
                           target="_blank"
                           rel="noopener noreferrer"
                           className={`block text-center w-full px-4 py-2.5 rounded-xl text-sm font-semibold transition-colors ${

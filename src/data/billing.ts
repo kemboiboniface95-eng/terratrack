@@ -29,7 +29,7 @@ export const BILLING_PLANS: BillingPlanDef[] = [
     shortCode: 'STR',
     tagline: 'For owner-operators & single field crews getting off spreadsheets.',
     monthlyPriceAud: 149,
-    stripePaymentLink: 'https://buy.stripe.com/eVqcMY7sJcxp80C1CY00003',
+    stripePaymentLink: 'https://buy.stripe.com/00wdR26oFeFxgx8ftO00004',
     features: [
       '1 Crew',
       'Unlimited Aerial Quotes',
