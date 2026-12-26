@@ -484,23 +484,32 @@ export function PublicLandingPage({
                     </div>
 
                     <div className="space-y-2">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          if (plan.id === 'starter') {
-                            window.location.href = 'https://buy.stripe.com/eVqcMY7sJcxp80C1CY00003';
-                            return;
-                          }
-                          onOpenAuth('signup', plan.id);
-                        }}
-                        className={`w-full px-4 py-2.5 rounded-lg text-sm font-semibold transition-colors whitespace-nowrap ${
-                          plan.popular
-                            ? 'bg-amber-500 hover:bg-amber-400 text-slate-950'
-                            : 'bg-green-600 hover:bg-green-500 text-white'
-                        }`}
-                      >
-                        Start 7-Day Free Trial
-                      </button>
+                      {plan.id === 'starter' ? (
+                        <a
+                          href="https://buy.stripe.com/eVqcMY7sJcxp80C1CY00003"
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className={`block text-center w-full px-4 py-2.5 rounded-lg text-sm font-semibold transition-colors whitespace-nowrap ${
+                            plan.popular
+                              ? 'bg-amber-500 hover:bg-amber-400 text-slate-950'
+                              : 'bg-green-600 hover:bg-green-500 text-white'
+                          }`}
+                        >
+                          Start 7-Day Free Trial
+                        </a>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => onOpenAuth('signup', plan.id)}
+                          className={`w-full px-4 py-2.5 rounded-lg text-sm font-semibold transition-colors whitespace-nowrap ${
+                            plan.popular
+                              ? 'bg-amber-500 hover:bg-amber-400 text-slate-950'
+                              : 'bg-green-600 hover:bg-green-500 text-white'
+                          }`}
+                        >
+                          Start 7-Day Free Trial
+                        </button>
+                      )}
                       <p className="text-xs text-slate-500 text-center">
                         Stripe Checkout or 0% fee Australian PayID
                       </p>

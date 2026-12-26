@@ -94,10 +94,6 @@ export function BillingPlans({
     return () => window.removeEventListener('keydown', onKey);
   }, [payIdModal, submittingPayId]);
 
-  const handleCheckoutClick = (plan: BillingPlanDef) => {
-    window.location.href = plan.stripePaymentLink;
-  };
-
   const handleOpenPayId = (plan: BillingPlanDef) => {
     const pricing = getPlanPricing(plan.monthlyPriceAud, interval);
     const reference = generatePayIdReference(
@@ -385,9 +381,10 @@ export function BillingPlans({
 
               {/* Stripe & PayID Payment Actions */}
               <div className="space-y-2.5 pt-2">
-                <button
-                  type="button"
-                  onClick={() => handleCheckoutClick(plan)}
+                <a
+                  href={plan.stripePaymentLink}
+                  target="_blank"
+                  rel="noopener noreferrer"
                   className={`w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold transition-colors ${
                     plan.popular
                       ? 'bg-amber-500 hover:bg-amber-400 text-slate-950'
@@ -396,7 +393,7 @@ export function BillingPlans({
                 >
                   <CreditCard className="w-4 h-4" />
                   Select {plan.name} with Stripe
-                </button>
+                </a>
 
                 <button
                   type="button"
